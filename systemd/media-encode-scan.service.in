@@ -1,0 +1,7 @@
+[Unit]
+Description=macenc: queue new/changed library files
+
+[Service]
+Type=oneshot
+ExecStart=@APP@/mediaenc scan
+ExecStart=@PYTHON@ -I @APP@/media_report.py build

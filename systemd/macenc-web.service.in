@@ -1,0 +1,12 @@
+[Unit]
+Description=macenc web dashboard
+After=default.target network-online.target
+
+[Service]
+Type=simple
+ExecStart=@PYTHON@ -I @APP@/web/macenc_web.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

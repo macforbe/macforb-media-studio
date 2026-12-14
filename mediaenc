@@ -1,0 +1,191 @@
+#!/bin/bash
+# mediaenc – control the media re-encode job (one systemd user service per GPU;
+# workers and machines are set on the dashboard's Settings page / config.json)
+HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)   # the install folder (works through the ~/.local/bin link)
+eval "$(python3 -I "$HERE/macenc_core.py" shell-workers)"   # WORKERS, UNIT_OF, GPU_OF
+STATE=$HERE/state
+QDIR=$HERE/queue
+CORE=(python3 -I "$HERE/macenc_core.py")   # queue database, settings, scans
+VIDEXT='.*\.(mkv|mp4|m4v|avi|ts|m2ts|mov|wmv)$'
+mkdir -p "$QDIR" "$STATE"
+sc() { systemctl --user "$@"; }
+
+# Which workers a command applies to: "mediaenc pause ccs" -> just ccs; no name -> all.
+SEL=("${WORKERS[@]}")
+# Worker names on the command line choose which GPUs a command acts on (none named = all of them).
+# Several can be named: `mediaenc stop --after local ccs`.
+PICKED=0
+pick_workers() {
+  [ -n "${1:-}" ] || return 0
+  if [[ " ${WORKERS[*]} " != *" $1 "* ]]; then     # a typo must never fall back to "all GPUs"
+    echo "Unknown worker: $1 (workers: ${WORKERS[*]})" >&2; exit 1
+  fi
+  [ "$PICKED" = 0 ] && { SEL=(); PICKED=1; }     # the first name replaces the "all workers" default
+  [[ " ${SEL[*]} " == *" $1 "* ]] || SEL+=("$1")
+}
+
+is_running() { sc is-active --quiet "${UNIT_OF[$1]}"; }
+is_paused()  { local p; p=$(sc show -p MainPID --value "${UNIT_OF[$1]}"); [ "$p" != 0 ] && [ "$(ps -o stat= -p "$p" 2>/dev/null | cut -c1)" = T ]; }
+# A remote worker's ffmpeg runs on its machine: freeze/thaw it there too.
+remote_sig() {
+  ( eval "$(python3 -I "$HERE/macenc_core.py" worker-env "$1")"
+    [ "$KIND" = remote ] && rmt_ssh "pkill -$2 -F $RMT_TMP/ffmpeg.pid 2>/dev/null; true" </dev/null 2>/dev/null ); true
+}
+do_pause()  { sc kill -s STOP "${UNIT_OF[$1]}"; remote_sig "$1" STOP; }
+do_cont()   { remote_sig "$1" CONT; sc kill -s CONT "${UNIT_OF[$1]}"; }
+
+worker_status() {
+  local w=$1 ws=$STATE/$1 state src dur start res us sp fr fe sf phase
+  if ! is_running "$w"; then state="stopped"
+  elif is_paused "$w"; then state="PAUSED"
+  else state="running"; fi
+  echo "[$w] ${GPU_OF[$w]}: $state   (autostart at boot: $(sc is-enabled "${UNIT_OF[$w]}" 2>/dev/null))"
+  is_running "$w" || return 0
+  if [ -f "$ws/offline" ]; then echo "  Waiting:   machine not reachable, retrying every 5 min"; return 0; fi
+  if [ -f "$ws/current.tsv" ]; then
+    IFS=$'\t' read -r src dur start res < "$ws/current.tsv"
+    echo "  Current:   [$res] $src"
+    phase=$(cat "$ws/phase" 2>/dev/null)
+    case "$phase" in
+      upload)   echo "  Progress:  copying source to the remote machine"; return 0 ;;
+      download) echo "  Progress:  copying finished encode back"; return 0 ;;
+    esac
+    us=$(grep -o 'out_time_us=[0-9]*' "$ws/progress" 2>/dev/null | tail -1 | cut -d= -f2)
+    tail -n 12 "$ws/progress" 2>/dev/null | grep -q 'out_time_us=N/A' && us=""
+    sp=$(grep -o 'speed=[ 0-9.]*x' "$ws/progress" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d ' x')
+    if [ -z "$us" ]; then
+      # some files report no out_time: estimate from frames encoded vs. source frame rate
+      fr=$(grep -o '^frame=[0-9]*' "$ws/progress" | tail -1 | cut -d= -f2)
+      fe=$(grep -o '^fps=[0-9.]*' "$ws/progress" | tail -1 | cut -d= -f2)
+      sf=$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 "$src" 2>/dev/null | awk -F/ '{print ($2?$1/$2:$1)}')
+      us=$(awk -v f="${fr:-0}" -v r="${sf:-0}" 'BEGIN{ if (r>0) printf "%d", f/r*1e6 }')
+      sp=$(awk -v e="${fe:-0}" -v r="${sf:-0}" 'BEGIN{ if (r>0) printf "%.2f", e/r }')
+    fi
+    awk -v us="${us:-0}" -v d="$dur" -v sp="${sp:-0}" 'BEGIN{
+      t=us/1e6; p=(d>0)?100*t/d:0; eta=(sp>0)?(d-t)/sp:0;
+      printf "  Progress:  %.1f%%  speed %.2fx  file ETA %dh%02dm\n", p, sp, eta/3600, (eta%3600)/60 }'
+  fi
+  [ -f "$ws/idle" ] && echo "  Idle:      backlog finished, waiting for new files"
+  [ -f "$ws/stop-after" ] && echo "  Note:      will stop after the current file"
+  return 0
+}
+
+status() {
+  local w q total
+  for w in "${WORKERS[@]}"; do worker_status "$w"; done
+  echo
+  q=$("${CORE[@]}" queue-count); echo "Queued:    $q new file(s) waiting (processed before the backlog)"
+  total=$(wc -l < "$HERE/candidates.tsv")
+  awk -F'\t' -v total="$total" -v skip="$(wc -l < "$HERE/skipped.tsv")" \
+    '{o+=$2; s+=$3} END{printf "Done:      %d replaced, %d skipped, %d left of %d\nSaved:     %.1f GB (%.1f GB -> %.1f GB)\n", NR, skip, total-NR-skip, total, (o-s)/1e9, o/1e9, s/1e9}' "$HERE/done.tsv"
+}
+
+case "${1:-status}" in
+  start)
+    for name in "${@:2}"; do pick_workers "$name"; done
+    for w in "${SEL[@]}"; do
+      if is_running "$w"; then
+        if is_paused "$w"; then do_cont "$w"; echo "[$w] was paused – resumed."; else echo "[$w] already running."; fi
+      else
+        sc start "${UNIT_OF[$w]}" && echo "[$w] started."
+      fi
+    done
+    echo "Finished files are skipped, so it picks up where it left off." ;;
+  stop)
+    after=0; for a in "${@:2}"; do case "$a" in --after|after) after=1 ;; *) pick_workers "$a" ;; esac; done
+    for w in "${SEL[@]}"; do
+      is_running "$w" || { echo "[$w] not running."; continue; }
+      if [ "$after" = 1 ]; then
+        mkdir -p "$STATE/$w"; touch "$STATE/$w/stop-after"; echo "[$w] will stop after the current file finishes."
+      else
+        is_paused "$w" && do_cont "$w"
+        echo "[$w] stopping (current partial encode is thrown away; that file restarts next time)..."
+        sc stop "${UNIT_OF[$w]}"; echo "[$w] stopped."
+      fi
+    done ;;
+  pause)
+    for name in "${@:2}"; do pick_workers "$name"; done
+    for w in "${SEL[@]}"; do
+      is_running "$w" || { echo "[$w] not running."; continue; }
+      do_pause "$w"; echo "[$w] paused (GPU freed of work, nothing lost)."
+    done
+    echo "Use: mediaenc resume" ;;
+  resume)
+    for name in "${@:2}"; do pick_workers "$name"; done
+    for w in "${SEL[@]}"; do
+      if is_running "$w"; then
+        if is_paused "$w"; then do_cont "$w"; echo "[$w] resumed."; else echo "[$w] already running."; fi
+      else
+        sc start "${UNIT_OF[$w]}" && echo "[$w] was stopped – started again from where it left off."
+      fi
+    done ;;
+  status) status ;;
+  log)    tail -n "${2:-30}" -f "$HERE/encode.log" ;;
+  autostart)
+    for name in "${@:3}"; do pick_workers "$name"; done
+    units=(); for w in "${SEL[@]}"; do units+=("${UNIT_OF[$w]}"); done
+    case "$2" in
+      on)  sc enable "${units[@]}" && echo "Will start automatically at boot: ${SEL[*]}" ;;
+      off) sc disable "${units[@]}" && echo "Will not start at boot: ${SEL[*]}" ;;
+      *)   echo "usage: mediaenc autostart on|off [worker]" ;;
+    esac ;;
+  done|list)
+    # Encoded files: newest last. "mediaenc done 20" shows the last 20.
+    [ -s "$HERE/done.tsv" ] || { echo "Nothing encoded yet."; exit 0; }
+    tail -n "${2:-100000}" "$HERE/done.tsv" | awk -F'\t' '{n=split($1,a,"/"); o+=$2; s+=$3
+      printf "%-64s %6.1f GB -> %5.1f GB  (-%2.0f%%)\n", substr(a[n],1,64), $2/1e9, $3/1e9, 100*(1-$3/$2)}
+      END{printf "%d files, saved %.1f GB\n", NR, (o-s)/1e9}'
+    if [ -s "$HERE/skipped.tsv" ]; then echo; echo "Skipped:"; cat "$HERE/skipped.tsv"; fi ;;
+  add)
+    shift; [ $# -gt 0 ] || { echo "usage: mediaenc add <file|folder>..."; exit 1; }
+    n=0; tmpf=$(mktemp "$QDIR/.add.XXXX")
+    for p in "$@"; do
+      p=$(realpath -- "$p")
+      if [ -d "$p" ]; then find "$p" -type f -regextype posix-extended -iregex "$VIDEXT" >> "$tmpf"
+      elif [ -f "$p" ]; then echo "$p" >> "$tmpf"
+      else echo "not found: $p"; fi
+    done
+    n=$(grep -c . "$tmpf"); mv "$tmpf" "$QDIR/add-$(date +%s%N)"
+    echo "Queued $n file(s). They're checked (resolution/bitrate/DV) when picked up; small ones are skipped."
+    any=0; for w in "${WORKERS[@]}"; do is_running "$w" && any=1; done
+    [ "$any" = 1 ] || echo "Not running – use: mediaenc start" ;;
+  scan)
+    # Queue files added/changed since the last scan in the watch folders (config.json)
+    "${CORE[@]}" scan ;;
+  rescan)
+    # Full rescan of the watch folders: new files -> backlog, changed encodes -> queue
+    "${CORE[@]}" rescan ;;
+  report)
+    # Every encoded file: date, card, size and video/audio format before -> after
+    python3 -I "$HERE/media_report.py" build && cat "$HERE/report.txt" ;;
+  queue)
+    "${CORE[@]}" queue ;;
+  autoscan)
+    case "$2" in
+      on)  sc enable --now media-encode-scan.timer && echo "Will scan for new files every hour." ;;
+      off) sc disable --now media-encode-scan.timer && echo "Hourly scan off." ;;
+      *)   echo "usage: mediaenc autoscan on|off" ;;
+    esac ;;
+  *)
+    cat <<EOF
+usage: mediaenc <command> [worker]
+Workers: $(for w in "${WORKERS[@]}"; do printf '%s = %s; ' "$w" "${GPU_OF[$w]}"; done)
+start/stop/pause/resume/autostart act on all workers unless you name one.
+  start          start (or continue) encoding
+  stop           stop now (current file is redone next time; originals untouched)
+  stop --after   finish the current file, then stop
+  pause          freeze the encode in place
+  resume         continue after pause (or start again if stopped)
+  status         what each GPU is doing, progress, space saved   (default)
+  log [N]        follow the log
+  autostart on|off   start automatically when the PC boots
+  add <file|folder>  queue new files/folders (done before the backlog)
+  scan               queue library files added/changed since the last scan
+  rescan             full rescan: new files to the backlog, files replaced since we encoded them to the queue
+  autoscan on|off    run "scan" every hour automatically
+  queue              show what's queued
+  done [N]           list encoded files with before/after sizes
+  report             full report (also in report.txt in the install folder): date, GPU, sizes, video/audio before -> after
+EOF
+  ;;
+esac

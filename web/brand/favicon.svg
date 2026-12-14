@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- macenc browser-tab icon: the app icon simplified so it stays clear at 16 pixels (no film holes, bolder lines) -->
+  <defs>
+    <linearGradient id="macencTabGradient" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f8cff"/>
+      <stop offset="1" stop-color="#3fb67b"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#macencTabGradient)"/>
+  <g fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 21 L19 32 L10 43"/>
+    <path d="M54 21 L45 32 L54 43"/>
+  </g>
+  <path d="M27 21 L39 32 L27 43 Z" fill="#ffffff" stroke="#ffffff" stroke-width="4" stroke-linejoin="round"/>
+</svg>

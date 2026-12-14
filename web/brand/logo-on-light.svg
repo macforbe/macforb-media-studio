@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" width="640" height="160">
+  <!-- macenc logo: the app icon with the name and what it does -->
+  <g transform="translate(16 16) scale(0.25)">
+  <defs>
+    <linearGradient id="macencGradient" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f8cff"/>
+      <stop offset="1" stop-color="#3fb67b"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#macencGradient)"/>
+  <!-- film sprocket holes along the top and bottom edges -->
+  <g fill="#0f1115" opacity=".32">
+    <rect x="72" y="52" width="48" height="30" rx="8"/><rect x="152" y="52" width="48" height="30" rx="8"/>
+    <rect x="232" y="52" width="48" height="30" rx="8"/><rect x="312" y="52" width="48" height="30" rx="8"/>
+    <rect x="392" y="52" width="48" height="30" rx="8"/>
+    <rect x="72" y="430" width="48" height="30" rx="8"/><rect x="152" y="430" width="48" height="30" rx="8"/>
+    <rect x="232" y="430" width="48" height="30" rx="8"/><rect x="312" y="430" width="48" height="30" rx="8"/>
+    <rect x="392" y="430" width="48" height="30" rx="8"/>
+  </g>
+  <!-- two arrows pressing inwards: the file gets smaller -->
+  <g fill="none" stroke="#ffffff" stroke-width="32" stroke-linecap="round" stroke-linejoin="round" opacity=".92">
+    <path d="M92 194 L152 256 L92 318"/>
+    <path d="M420 194 L360 256 L420 318"/>
+  </g>
+  <!-- play button: it's still the same video -->
+  <path d="M220 182 L322 256 L220 330 Z" fill="#ffffff" stroke="#ffffff" stroke-width="22" stroke-linejoin="round"/>
+  </g>
+  <text x="176" y="92" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="68" font-weight="700" letter-spacing="1" fill="#0f1115">macenc</text>
+  <text x="179" y="128" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="22" fill="#5b6370">GPU re-encoder for your Plex library</text>
+</svg>

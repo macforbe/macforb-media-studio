@@ -1,0 +1,17 @@
+[Unit]
+Description=macenc encode worker %i (GPU and machine set on the dashboard; control with: mediaenc)
+After=default.target network-online.target
+
+[Service]
+Type=simple
+Environment=WORKER=%i
+ExecStart=@APP@/encode.sh
+# SIGTERM goes to the script only; it stops ffmpeg (here or on the remote machine) itself
+# and never interrupts the delete-original/copy-back step.
+KillMode=mixed
+TimeoutStopSec=1800
+Nice=10
+Restart=no
+
+[Install]
+WantedBy=default.target

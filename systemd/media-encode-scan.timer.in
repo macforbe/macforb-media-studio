@@ -1,0 +1,9 @@
+[Unit]
+Description=macenc: hourly scan for new movies/episodes
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

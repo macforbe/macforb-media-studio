@@ -1,0 +1,188 @@
+# macenc changelog
+
+Every change raises the version: big features raise the middle number, fixes the last.
+
+## 1.23.0 – 2026-12-12
+- New: **Setup wizard** (new *Setup* tab). It opens by itself after the first login on a new install and goes through: a check of this PC, your folders, the GPUs to use, the apps you already have (Radarr, Sonarr, Bazarr, Sign in with Plex), the apps you might install, the AI helper, and a finish page that builds the list of files to shrink and starts the GPUs. Only folders and a GPU are needed; every app is optional. "Finish later" closes it; the Setup tab opens it again. On this PC it's marked done, so it doesn't pop up.
+- New: **install guides with a ready-made Docker file**. On the wizard's *Install apps* page (also from Requirements → "Setup wizard & install guides"), each app has what it does, why it helps with macenc, its own "After it starts" steps and a link to its guide: Radarr, Sonarr, Prowlarr, qBittorrent, Bazarr, Plex, FlareSolverr. Tick the ones you want and macenc writes a `docker-compose.yml` with your movie, TV and download folders at the same paths inside the containers (no path mapping), macenc's queue hook already mounted, and your user and time zone. Copy it, or save it into a folder you pick (never over an existing file). How to install Docker itself is shown for Ubuntu/Debian, Fedora and Arch.
+- New: **Browse…** next to every folder box (watch folders, temp, backup, Radarr/Sonarr config folder, and the wizard's folders). It lists the folders on this PC (never files), has shortcuts to your home folder and every mounted drive, and can make a new folder.
+- New: **paid AI services** in Settings → AI helper (and the wizard): OpenAI, **Anthropic (Claude)**, **DeepSeek**, Google Gemini, Mistral, xAI (Grok), OpenRouter and Groq, besides the free local ones. Each shows where to get an API key and that you pay per use. Claude is called through its own API (no extra Python packages), with low effort for quick, cheap answers, and Claude's automatic fallback to another Claude model if a safety check declines a question. Addresses that already end in a version (like Google's) now work; a clear message appears when a service refuses the key or the account is out of credit.
+- Fixed: the backup folder couldn't be saved while it was the new default (`backups` inside macenc); that one folder is now allowed. The dashboard's CPU temperature no longer says "Ryzen" on every PC.
+
+## 1.22.1 – 2026-12-12
+- Fixed for new installs: the nightly backup's default folder was this author's PC's backup drive (`/mnt/nc-backup/macenc`). It is now a `backups` folder inside the macenc folder; pick another drive in Settings → General → Backup. Installs that already saved a folder keep it.
+- Fixed: the AI helper's notes described this author's PC (its GPUs, its backup folder, "SSIM here"); they are now general.
+
+## 1.22.0 – 2026-12-11
+- New: **Dashboard port** (Settings → General). Type a new port (1024–65535) and press "Change port": macenc checks nothing else uses it, saves it, restarts only the dashboard on it (encodes keep running) and moves the open page to the new address. If you reach macenc through a reverse proxy or tunnel, change the port there as well (on this PC: Caddy's `encode.macforbe.com` points at port 8095).
+
+## 1.21.0 – 2026-12-11
+- New: **Bazarr on the Requirements tab.** macenc checks whether Bazarr answers at its address and accepts the API key, and shows an On/Off switch for "re-check subtitles after each encode" (the same setting as Settings → Integrations → Bazarr). The switch can only be turned on once Bazarr is connected. When Bazarr isn't installed, the page explains why it's recommended and shows the easiest way to install it (one Docker command, then login, Radarr/Sonarr, languages and providers in Bazarr).
+- Changed: on phones the Requirements tab shows what was found under each item instead of in a narrow column beside it.
+- This PC: a ready-made Bazarr stack is in `/mnt/nvme_data/docker/stacks/bazarr` (see its README.md). Its settings are pre-filled with Radarr, Sonarr and an API key that macenc already has. Caddy sends `bazarr.macforbe.com` to it. Starting it, setting its login and adding the hostname in Cloudflare are left to you.
+
+## 1.20.0 – 2026-12-11
+Twelve new features, each with its own setting:
+- New: **GPU temperature guard** (Settings → GPUs & machines → GPU temperature). Two sliders: "pause at" (default 85 °C) and "continue once it has cooled to" (default 75 °C). Every 15 seconds the web service checks each GPU that is encoding; a GPU that is too hot has its encode frozen in place (nothing is lost) and continued by itself once it's cool. The worker card says why it's paused. macenc only continues encodes it paused itself, never one you paused. Made for this PC's 2080 Ti, whose fan is dead.
+- New: **give way to Plex** (Settings → Plex). While Plex is transcoding a stream on a GPU of this PC, the encode on that same GPU is paused, and continued when the stream ends. Encodes on other GPUs keep going.
+- New: **audio-only shrinking** (Settings → Encoding). Files with HEVC video that's already about the size macenc would make were skipped, even when they carry huge lossless audio (TrueHD, DTS-HD MA). Now their video is copied untouched and only the audio is converted, with the Audio settings (EAC3 5.1 640k / AAC 7.1 768k), if that saves at least 5% (a setting). It runs on this PC without a GPU, in a few minutes per film, after the video backlog. New downloads are checked straight away; files already judged "small" are checked by the daily full rescan or with "Look for these files now" (the first run probes about 4,700 files, roughly 10 minutes). No safety copy of the original is kept, as with every encode.
+- New: **Radarr/Sonarr tag** (Settings → Radarr / Sonarr). After an encode the movie or show gets the tag `macenc-encoded` (the name is a setting), so you can filter by it in Radarr and Sonarr. "Tag everything already encoded" tags the ones done before. Only a tag is added.
+- New: **wait for whole seasons**. While Sonarr's queue still has more of the same show and season downloading or importing, its episodes stay in the queue and are encoded together once they're all in (at most 24 hours, a setting).
+- New: **x265 download check**. "Check: do downloads prefer x265?" shows how each quality profile in use scores x265 releases. It changes nothing: here Recyclarr already gives "x265 (HD)" +100 in the 1080p profiles (HD Bluray + WEB, WEB-1080p), and Recyclarr would overwrite any change macenc made.
+- New: **Bazarr** (Settings → Integrations → Bazarr). After a file is replaced, Bazarr is asked to rescan that movie or show and re-sync its subtitles to the new file. Off until Bazarr is installed and its address and key are filled in.
+- New: **Plex intro/credit markers** (Settings → Plex). About 2 minutes after the rescan, macenc finds the new file in Plex and asks Plex to analyse it, so Plex looks for intro and credit markers again (if Plex's own marker setting includes "when media is added"). It retries for up to 30 minutes if Plex hasn't noticed the file yet.
+- New: **stronger compression for animation** (Settings → Encoding, on by default). Animated films and shows (an Anime/Animation folder, or the genre Animation / type anime in Radarr/Sonarr: 328 films here) get a quality number 2 higher (CQ 28 → 30) and a 20% lower bitrate cap. The encode log shows "animation".
+- New: **quality check** (Settings → Encoding → Quality check, on). Before the original is replaced, a 30-second sample from the middle of the new file is compared with the original: VMAF if ffmpeg has it, otherwise SSIM (this PC's ffmpeg has no VMAF). A score below the minimum (SSIM 0.96 / VMAF 90) is flagged on the Dashboard (new "Quality checks" card), or, if you choose, the original is kept. About 25 seconds of CPU per 4K encode.
+- New: **estimated finish date** (Dashboard → Progress): when the backlog will be done at the pace of the last 7 days, all GPUs together.
+- New: **savings chart** (Dashboard → Progress): space saved per week for the last 12 weeks, movies and TV stacked, plus the electricity cost per TB saved.
+- New: **nightly backup** (Settings → General → Backup, on). Every night at 03:30 the settings, login, SSH key, database and file lists are saved to `/mnt/nc-backup/macenc/macenc-backup-<date>.tar.gz` (about 1 MB, owner-only because it holds secrets); the newest 14 are kept. "Back up now" makes one straight away.
+- Fixed: the top bar pushed "Log out" off the screen in windows between 760 and about 1,100 pixels wide; it now wraps onto two lines there too. On phones, a long folder name in a "Free on …" tile made the page wider than the screen.
+- New files: arr_extras.py, audio_shrink.py, quality_check.py, macenc_guard.py, macenc_stats.py, macenc_backup.py, after_encode.py. encode.sh changes take effect when each worker next starts; an older encode.sh still running is never offered audio-only jobs.
+
+## 1.19.0 – 2026-12-11
+- New: AV1 on graphics cards that can encode it. Each worker tests its card when it starts (a 0.2-second test encode, saved in state/<worker>/av1); a card that can encode AV1 (NVIDIA RTX 40-series and newer) then encodes to AV1, which is about 20–30% smaller than HEVC at the same picture quality. Cards that can't keep using HEVC. AV1 uses the same quality settings converted to its scale (quality number × 63/51, so 28 becomes 35) with a bitrate cap 25% lower. Settings → Encoding → "Use AV1 on graphics cards that can encode it" is on by default; turn it off to use HEVC everywhere, for TVs and Plex players that can't play AV1. Each worker card on the Dashboard shows an HEVC or AV1 badge, and Settings → Encoding lists what each card can do.
+- On this install neither encoding card can do AV1 (the RTX 2080 Ti and RTX 3090 Ti both answer "Codec not supported"), so nothing changes here: they keep encoding HEVC. The AV1 encode itself is untested for that reason.
+
+## 1.18.0 – 2026-12-11
+- New: backlog order "Fullest drive first" (Settings → Queue behaviour). The workers take files from the drive with the least free space (as a share of the drive), biggest files first, so space comes back where it is running out. Free space is measured every time a worker picks a file, so once enough is freed that another drive is fuller, they move on to that drive by themselves. Switched on here: /mnt/tv was 97% full (139 GB free) with 1,199 episodes (2.06 TB) waiting.
+
+## 1.17.2 – 2026-12-11
+- Fixed: the full rescan now runs by itself once a day (the hourly scan starts it when the last one is more than 23 hours old; it takes a few seconds). Until now it only ran from the Settings button, and it had never run on this install, so files deleted or renamed outside macenc stayed in the backlog for good. The first run removed 7 of them. Turn it off with `scan.daily_rescan` in config.json.
+- Fixed: a new download that isn't worth encoding (already small, Dolby Vision, ...) was checked twice: once when Radarr/Sonarr imported it, and again at the next hourly scan, because its file was newer than the last scan. macenc now remembers the check (with the file's size and time), so the scan leaves it alone until Radarr/Sonarr replace it.
+- Fixed: after macenc turned "Film.MKV" (or .mp4) into "Film.mkv", the full rescan called the old name "replaced by another file" and asked Radarr and Plex to rescan for nothing.
+- Checked: all API endpoints answer, scripts pass `bash -n`, and the three films that the old length check failed (Silent Hill: Revelation, Dune, Super Troopers 2) have now encoded fine.
+
+## 1.17.1 – 2026-12-11
+- Fixed: the dashboard fits a phone screen. Before, every page was more than twice as wide as a phone (about 860 pixels on a 375-pixel screen), so you had to scroll sideways. On narrow screens the top bar now uses two lines: the name and Log out on the first, and the tabs on the second, which scroll sideways inside the bar. Number tiles sit two per row. Movie and TV cards use a smaller poster. Long tables scroll inside their own card instead of widening the page. Checked on every tab at phone width; the layout on a computer is unchanged.
+
+## 1.17.0 – 2026-12-11
+- New: macenc has an app icon and a logo: a film frame with a play button squeezed by two arrows (the same video, made smaller), in the dashboard's blue-to-green colours. They are in `web/brand/`: `icon.svg` (the app icon), `favicon.svg` (a simpler version for the browser tab, still clear at 16 pixels), `icon-180.png` and `icon-512.png` (phones' home screens and older browsers), `logo.svg` (icon + name, for dark backgrounds) and `logo-on-light.svg` (for white backgrounds). Use these from now on.
+- New: the browser tab shows the icon and reads "macenc – GPU re-encoder". The top bar shows the icon next to the name, and the login page and the About page show the logo.
+- Changed: the dashboard is grouped into sections, each with a title and a one-line description: Progress, Encoding now (the workers with their graphics cards), Files (queue, recently finished, waiting to encode), This PC, Electricity and Activity log.
+- Fixed: on a narrow screen, two-column cards no longer ask for more width than the screen has.
+
+## 1.16.0 – 2026-12-11
+- New: Settings → Integrations → "Popularity: 4K or 1080p". Every 5 minutes macenc gives each new movie in Radarr (monitored, nothing downloaded yet, not downloading) the 4K profile if it is a blockbuster and the 1080p profile if not, then starts the search. A blockbuster has at least 250,000 IMDb votes, or is new (in cinemas less than 365 days ago, or not out yet) with a TMDb popularity of at least 60. A movie rated below 6.0 on IMDb (or below a Rotten Tomatoes % you choose) never gets 4K. All the numbers are settings. It uses the ratings Radarr/Sonarr already have, so no extra API keys are needed. Each decision is saved as a Radarr tag (macenc-4k / macenc-1080p) and written to the encode log, so a profile you change by hand is never changed back. Shows in Sonarr can be done the same way, by votes and rating (off by default). `arr_popularity.py --dry-run` shows what it would decide.
+- Changed here: the four Trakt import lists in Radarr no longer search the moment a movie is added (they wait for this check) and default to the 1080p profile.
+
+## 1.15.0 – 2026-12-11
+- New: theater recordings are never encoded. A file is skipped as a "theater recording" when its name or folder says CAM, HDCAM, TS, HDTS, telesync, TC, telecine, PDVD or workprint after the year (so a film called "Cam (2018)" is still encoded), or when Radarr recorded its quality as CAM, Telesync, Telecine or Workprint, or its release name says so. Radarr renames files, which hides those words, so check.py asks Radarr (its file list is kept in cache/radarr-files.json for 10 minutes). When the proper copy replaces it, that one is encoded as usual.
+- New: Settings → Radarr / Sonarr → "Stop Radarr upgrades after a good-enough encode". After each hourly scan, a monitored movie that macenc has finished with (encoded, or already about Balanced size) is unmonitored in Radarr when it is 1080p with 7.1 audio, 4K HDR with 7.1 audio, or its digital/disc release was more than 90 days ago (the number of days is a setting). This saves downloading and encoding again for a picture that looks the same after encoding. Each change is written to the encode log; click the movie's bookmark in Radarr to undo. Only "monitored" is changed, nothing is deleted. `arr_upgrades.py --dry-run` shows what it would do.
+- Fixed: the command-line scans could not load macenc's own helper files (Python's -I option leaves the folder off the import path), so a full rescan from the command line never asked Radarr/Sonarr to rescan deleted files.
+
+## 1.14.3 – 2026-12-11
+- Fixed: good encodes were thrown away as "duration mismatch" when the original had a subtitle track running a few seconds past the end of the film (common on Blu-ray rips). The check now compares the length of the video track itself, still allowing at most 2 seconds' difference. Silent Hill: Revelation, Dune and Super Troopers 2 failed this way and are back in the backlog; Insidious: The Red Door and Thor: Love and Thunder stay skipped, as their encodes really were 2.4 s and 9.8 s short.
+- New: `macenc_core.py video-length FILE`.
+- Fixed: `mediaenc` acted only on the last worker named (`mediaenc stop --after local ccs` stopped only ccs). start, stop, pause, resume and autostart now take several names.
+- Safety: `mediaenc` refuses an unknown worker name instead of acting on every GPU.
+
+## 1.14.2 – 2026-12-11
+- Fixed: the Power page stopped loading in 1.14.1 (it read the database after closing it).
+- Fixed: the dashboard kept showing the last file's progress after a GPU had finished and was waiting for new files.
+- Fixed: auth.json (password hash, 2FA secret) is now created private (600) from the start, like config.json.
+- Safety: deleting a movie or show is refused if Radarr/Sonarr says it lives directly in a watch folder (that would delete the whole folder).
+- Fixed: a watch folder reached through a symlink is now checked after following the link; duplicates are no longer added twice.
+- Fixed: "Test" on an unknown machine gives a plain message instead of an error; one failed Radarr/Sonarr rescan no longer stops the rest.
+- Readability: short variable names (d, s, m, q, w, st…) renamed to plain words in every Python file, checked automatically so the program does exactly the same thing; a list of common names is at the top of macenc_core.py.
+- Tidy-up: unused imports removed; arr_import.py marked as a one-time script.
+
+## 1.14.1 – 2026-12-11
+- Fixed: a Radarr/Sonarr import could be lost if the queue was read while the hook was still writing it (".tmp" files are now left alone until finished).
+- Fixed: the web page and an encoder reading the queue folder at the same moment could crash or add a file twice; each queue file is now claimed before it is read.
+- Fixed: database connections were never closed; they now close after each use.
+- Fixed: config.json is now created private (600) from the start, and two saves at once can no longer collide.
+
+## 1.14.0 — 2026-12-10
+- Files deleted outside macenc: each full rescan removes them from the queue and scan records, asks
+  Radarr/Sonarr and Plex to rescan, logs them and lists them on the dashboard ("Library changes").
+  Safety: a missing or empty watch folder (unmounted drive?) is never cleaned, and if more than 20 files
+  vanish at once nothing is cleaned and the dashboard warns (scan.cleanup_limit).
+- Security:
+  - Access log (logs/access.log, nginx format) and login log (logs/auth.log) for CrowdSec and fail2ban.
+  - Captcha (built in, no outside service) after 2 failed logins from an address, or for everyone
+    during a wave of failures.
+  - Two-factor login with any authenticator app (QR code or setup key) and 10 one-time recovery codes.
+  - CrowdSec bouncer: macenc refuses visitors CrowdSec has banned, which also works through a Cloudflare tunnel.
+  - Fixed: proxy headers (Cf-Connecting-Ip, X-Forwarded-For) were believed from anyone, which let an
+    attacker fake their address to dodge the lockout. Now only trusted proxies count (Settings → Security).
+  - Settings → Security has ready-to-use CrowdSec, fail2ban and ufw instructions with this PC's paths.
+
+## 1.13.0 — 2026-12-10
+- New Requirements page: everything macenc needs or can use (Python, FFmpeg with NVENC, NVIDIA driver,
+  systemd, SSH, Poppler, Radarr/Sonarr, Plex, AI server, SearXNG, mail), checked live on this PC, with
+  install commands for Ubuntu/Debian, Fedora and Arch. Also: `python3 macenc_requirements.py`.
+
+## 1.12.0 — 2026-12-10
+- New TV Shows page (from Sonarr): posters, description, network, years, rating, still airing or ended,
+  seasons with episodes on disk, size, and how many episodes are encoded / waiting / queued / encoding.
+  Search, filter, sort (incl. most episodes waiting, most space saved), 25 / 50 / 100 per page.
+- Per show: "Encode waiting episodes" queues all of them, Rescan in Plex, IMDb, open in Sonarr, and Delete
+  (all episodes through Sonarr, then queue clean-up and Plex rescan; type DELETE to confirm).
+
+## 1.11.0 — 2026-12-10
+- New Movies page (from Radarr): poster thumbnails (PNG, cached), description, runtime, rating, genres,
+  collection, file details (resolution, codec, HDR, audio, subtitles, size) and macenc status.
+  Search, filter by status or resolution, sort (title, added, size, year, rating, space saved),
+  25 / 50 / 100 per page.
+- Per movie: Encode next, Rescan in Plex, Trailer, IMDb, open in Radarr, and Delete. Delete removes the
+  files through Radarr (optionally blocking a re-download), takes it off the encode queue and asks Plex
+  to rescan. It needs you to type DELETE.
+- Settings → Library → Movie list: thumbnails on/off, thumbnail size, movies per page.
+
+## 1.10.0 — 2026-12-10
+- Audio: optional extra stereo AAC 192k track, made from the main track, when a file has only
+  surround audio (off by default).
+
+## 1.9.0 — 2026-12-10
+- Settings is split into menus: Library, Encoding, GPUs & machines, Integrations, Notifications,
+  Electricity, General and Account. The last menu you opened is remembered.
+
+## 1.8.0 — 2026-12-10
+- Encoding presets: Smaller files, Balanced (recommended, unchanged from before), Best quality, or Custom
+  (quality level and bitrate cap per resolution). Skip threshold and minimum saving are adjustable.
+- Audio: choose languages, when to keep the original-language track, how to handle lossless audio
+  (convert, smaller, keep), and whether to keep commentary tracks (now dropped by default).
+- Subtitles: choose languages, untagged, SDH, picture-based, or forced only.
+- Converted audio tracks are named after their new format (e.g. "EAC3 5.1") instead of the old one.
+
+## 1.7.0 — 2026-12-10
+- AI helper: pick a server type (llama.cpp, Ollama, LM Studio, vLLM, OpenAI, OpenRouter, Groq or custom),
+  enter its address and API key or token, and "Find models" lists what the server offers.
+  A warning shows when the server is on the internet.
+- Plex: "Sign in with Plex" gets a token without hunting for it, and "Find my servers" lists your
+  servers' addresses to pick from. Plex in Docker works through pathmap.conf.
+
+## 1.6.1 — 2026-12-10
+- AI helper: no model-specific settings left in the code; "answer without thinking" is now the ai.no_thinking option.
+
+## 1.6.0 — 2026-12-10
+- Portable: runs from any folder (paths come from where it's installed), generic defaults for new installs.
+- install.sh (requirement checks, services, `mediaenc` command) and uninstall.sh; README.md.
+- "Getting started" checklist on the dashboard for new installs.
+- AI helper and Radarr/Sonarr connections set on the Settings page (any OpenAI-compatible AI server).
+
+## 1.5.0 — 2026-12-10
+- Choose the temp encode folder (Settings → Temp encode folder); default stays /mnt/nvme_data/macenc/tmp.
+- About page with version, owner and credits.
+- Version number shown in the dashboard header.
+
+## 1.4.0 — 2026-12-10
+- Any number of GPUs: "Detect GPUs" lists every NVIDIA card on a machine; tick one to make it a worker.
+- Add other machines over SSH, with step-by-step setup instructions, a connection test, and macenc's own SSH key
+  (a password can be used once to install the key; it is never saved).
+- Each GPU starts, pauses, stops and auto-starts on its own; GPUs are pinned by UUID.
+
+## 1.3.0 — 2026-12-10
+- Ask AI tab: local AI (Qwen on the GTX 1080 Ti) with web search through SearXNG.
+- Electricity: measured GPU power, time-of-day prices, cost per file, today, week, month and total.
+
+## 1.2.0 — 2026-12-10
+- Settings page and config.json: watch folders (+ to add), scan and full rescan, backlog order, Plex refresh,
+  daily email, password change.
+- Queue moved to a SQLite database; files changed after encoding are re-queued.
+
+## 1.1.0 — 2026-12-10
+- Web dashboard: login, workers, progress, queue, backlog, CPU/RAM/GPU stats, log.
+
+## 1.0.0 — 2026-12-09
+- HEVC NVENC re-encoder (encode.sh, mediaenc) with two GPU workers, queue and backlog, Radarr/Sonarr hooks.
