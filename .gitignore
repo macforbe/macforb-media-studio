@@ -49,4 +49,13 @@
 !/web/brand/icon-512.png
 !/systemd/media-encode-scan.service.in
 !/systemd/media-encode-scan.timer.in
-!/macenc_new.py
+!/macenc_features.py
+!/features/
+/features/*
+!/features/*.py
+!/features/README.md
+!/web/features/
+/web/features/*
+!/web/features/*.html
+!/web/features/*.js
+!/web/features/*.css

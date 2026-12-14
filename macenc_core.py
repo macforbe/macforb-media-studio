@@ -45,7 +45,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.24.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.25.0"   # raise with every change; history in CHANGELOG.md
 CONFIG_FILE = APP / "config.json"
 DB_FILE = APP / "macenc.db"
 INBOX = APP / "queue"
@@ -110,7 +110,6 @@ DEFAULTS = {
     # (default: a "backups" folder inside the install; better on another drive, Settings → General → Backup)
     "backup": {"enabled": True, "folder": str(APP / "backups"), "keep": 14, "time": "03:30"},
     # Bazarr (subtitles): asked to re-check a file's subtitles after it is replaced (arr_extras.py)
-    "bazarr": {"enabled": False, "url": "http://127.0.0.1:6767", "api_key": ""},
     "library": {                  # Movies page
         "thumbnails": True,
         "thumb_size": "medium",   # small, medium, large
@@ -248,7 +247,22 @@ def load_config():
         user = json.loads(CONFIG_FILE.read_text())
     except FileNotFoundError:
         user = {}
-    return _merge(DEFAULTS, user)
+    return _merge(all_defaults(), user)
+
+
+_all_defaults = []
+
+
+def all_defaults():
+    """DEFAULTS plus the default settings of every feature in features/ (macenc_features.py), read once."""
+    if not _all_defaults:
+        try:
+            import macenc_features
+            feature_defaults = macenc_features.defaults()
+        except Exception:            # a broken feature file must never stop the encoders
+            feature_defaults = {}
+        _all_defaults.append({**feature_defaults, **DEFAULTS})
+    return _all_defaults[0]
 
 
 def machines(cfg=None):

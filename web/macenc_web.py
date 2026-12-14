@@ -22,7 +22,7 @@ import macenc_core as core  # noqa: E402
 import macenc_power as power  # noqa: E402
 import macenc_ai as ai  # noqa: E402
 import macenc_library as library  # noqa: E402
-import macenc_new as new_arrivals  # noqa: E402
+import macenc_features as features  # noqa: E402
 import macenc_requirements as requirements  # noqa: E402
 import macenc_security as security  # noqa: E402
 import macenc_guard as guard  # noqa: E402
@@ -52,7 +52,7 @@ def worker_map():
     """Worker id -> (systemd unit, label), from config.json (Settings → Machines & GPUs)."""
     cfg = core.load_config()
     return {worker_id: (worker["unit"], core.worker_label(worker_id, cfg)) for worker_id, worker in core.workers(cfg).items()}
-SECRET_FIELDS = (("mail", "password"), ("plex", "token"), ("ai", "api_key"), ("bazarr", "api_key"))
+SECRET_FIELDS = (("mail", "password"), ("plex", "token"), ("ai", "api_key"))   # + every feature's "secret" fields
 
 
 # ---------------------------------------------------------------- login ---
@@ -611,8 +611,8 @@ def power_sampler(every=15):
 # ------------------------------------------------------------- settings ---
 def public_settings():
     cfg = core.load_config()
-    for section, key in SECRET_FIELDS:          # never send secrets back to the browser
-        cfg[section][key + "_set"] = bool(cfg[section][key])
+    for section, key in (*SECRET_FIELDS, *features.secret_fields()):   # never send secrets back to the browser
+        cfg[section][key + "_set"] = bool(cfg[section].get(key))
         cfg[section][key] = ""
     for app in ("radarr", "sonarr"):
         cfg["arr"][app]["api_key_set"] = bool(cfg["arr"][app]["api_key"])
@@ -761,19 +761,10 @@ def change_port(typed_port):
 
 
 def toggle_requirement(setting, turn_on):
-    """The on/off switch on the Requirements page (only Bazarr has one for now)."""
-    if setting != "bazarr":
-        raise ValueError("Unknown switch.")
-    cfg = core.load_config()
-    if turn_on:
-        status = requirements.bazarr_status(cfg)
-        if status == "missing":
-            raise ValueError(f"Bazarr doesn't answer at {cfg['bazarr']['url']}. Install it first (see the steps below), "
-                             "or fix its address in Settings → Integrations → Bazarr.")
-        if status != "ok":
-            raise ValueError("Bazarr is there, but macenc needs its API key: paste it in Settings → Integrations → Bazarr.")
-    update_settings({"bazarr": {"enabled": turn_on, "url": cfg["bazarr"]["url"]}})
-    return "Bazarr switched on: subtitles are re-checked after each encode." if turn_on else "Bazarr switched off."
+    """An on/off switch on the Requirements page: each comes from a feature (features/<name>.py, toggle=)."""
+    message = features.toggle(setting, turn_on)
+    ENCODER.invalidate()
+    return message
 
 
 def update_settings(new):
@@ -1023,16 +1014,7 @@ def update_settings(new):
             raise ValueError("Backup time must look like 03:30.")
         cfg["backup"].update(enabled=bool(posted_backup.get("enabled")), folder=folder, time=backup_time,
                              keep=whole_number(posted_backup.get("keep"), 1, 365, "Backups to keep"))
-    if "bazarr" in new:
-        posted_bazarr = new["bazarr"]
-        url = (posted_bazarr.get("url") or "").strip().rstrip("/")
-        if url and not re.match(r"^https?://", url):
-            raise ValueError("Bazarr address must start with http://")
-        cfg["bazarr"].update(enabled=bool(posted_bazarr.get("enabled")), url=url or "http://127.0.0.1:6767")
-        if posted_bazarr.get("api_key"):
-            cfg["bazarr"]["api_key"] = posted_bazarr["api_key"].strip()
-        if cfg["bazarr"]["enabled"] and not cfg["bazarr"]["api_key"]:
-            raise ValueError("Bazarr: paste its API key first (Bazarr → Settings → General).")
+    features.save_settings(cfg, new)          # sections of features/ (Bazarr…), checked by their field types
     def langs(v):
         codes = []
         for code in (v if isinstance(v, list) else str(v or "").split(",")):
@@ -1489,13 +1471,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, dict(ENCODER.history(), audio_survey=ENCODER.audio_survey))
         if path == "/api/arr/x265":
             return self.send(200, {"profiles": arr_extras.x265_status()})
-        if path == "/api/new":                # New tab: what Radarr/Sonarr brought in lately, and when it gets encoded
-            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            days = query.get("days", ["14"])[0]
+        if path.startswith("/features/"):     # the page parts of features (web/features/<name>.html/.js/.css)
+            found = features.web_file(path[len("/features/"):])
+            if not found:
+                return self.send(404, {"error": "Not found."})
+            return self.send(200, found[0], found[1], headers=[("Cache-Control", "no-cache")])
+        if path == "/api/features":           # what features/ adds: tabs, settings cards
+            return self.send(200, {"features": [feature.public() for feature in features.all_features().values()],
+                                   "errors": features.load_errors()})
+        feature_route = features.route("GET", path)
+        if feature_route:                     # a route of a feature in features/ (logged-in users only)
             try:
-                return self.send(200, new_arrivals.new_arrivals(ENCODER.status()["workers"], int(days) if days.isdigit() else 14))
-            except Exception as error:
-                return self.send(200, {"movies": [], "tv": [], "errors": [f"Couldn't read the new arrivals: {error}"]})
+                return self.send(200, feature_route(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)))
+            except ValueError as error:
+                return self.send(400, {"error": str(error)})
         if path == "/api/movies":
             try:
                 return self.send(200, {"items": library.movies()})
@@ -1600,6 +1589,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, {"ok": True}, headers=[self.session_cookie("", 0)])
             if not ACCOUNTS.valid(self.token()):
                 return self.send(401, {"error": "Please log in."})
+            feature_route = features.route("POST", path)
+            if feature_route:                 # a route of a feature in features/
+                return self.send(200, feature_route(data))
 
             if path == "/api/account/password":
                 if ACCOUNTS.too_many_failures(ip):
@@ -1864,5 +1856,8 @@ if __name__ == "__main__":
     threading.Thread(target=popularity_scheduler, daemon=True).start()
     threading.Thread(target=guard_scheduler, daemon=True).start()
     threading.Thread(target=backup_scheduler, daemon=True).start()
+    # features/: the live worker state for features that need it, and their background jobs
+    features.provide("workers", lambda: ENCODER.status()["workers"])
+    threading.Thread(target=features.run_jobs_forever, kwargs={"log": lambda text: print(text, flush=True)}, daemon=True).start()
     print(f"macenc web on http://0.0.0.0:{port}", flush=True)
     Server(("0.0.0.0", port), Handler).serve_forever()

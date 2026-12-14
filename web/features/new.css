@@ -1,0 +1,10 @@
+  /* New tab (1.24.0): what Radarr/Sonarr brought in lately */
+  .nw-sub button { padding: 6px 14px; } .nw-sub button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .nw-list { display: grid; gap: 8px; margin-top: 12px; }
+  .nw-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.6fr); gap: 12px; align-items: start; }
+  .nw-row .nw-title { font-weight: 600; overflow-wrap: anywhere; } .nw-row small { color: var(--muted); display: block; margin-top: 2px; }
+  .nw-bar { height: 6px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 6px; }
+  .nw-bar span { display: block; height: 100%; background: var(--accent); }
+  .pill.downloading, .pill.importing { background: #1b2a44; color: var(--accent); } .pill.waiting { background: #3d3119; color: var(--warn); }
+  .pill.encoding, .pill.done { background: #183a2a; color: var(--good); } .pill.gone, .pill.not_queued { background: #3a1d1c; color: var(--bad); }
+  @media (max-width: 700px) { .nw-row { grid-template-columns: 1fr; gap: 4px; } }

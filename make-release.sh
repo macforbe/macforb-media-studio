@@ -6,11 +6,13 @@ APP=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 VER=$(python3 -I -c "import sys; sys.path.insert(0, '$APP'); import macenc_core; print(macenc_core.VERSION)")
 FILES=(README.md CHANGELOG.md install.sh uninstall.sh make-release.sh encode.sh mediaenc arr-hook.sh
        macenc_core.py macenc_power.py macenc_ai.py macenc_library.py macenc_requirements.py macenc_security.py check.py streams.py media_report.py arr_notify.py arr_upgrades.py arr_popularity.py
-       arr_extras.py audio_shrink.py quality_check.py macenc_guard.py macenc_stats.py macenc_backup.py after_encode.py macenc_guides.py macenc_new.py
+       arr_extras.py audio_shrink.py quality_check.py macenc_guard.py macenc_stats.py macenc_backup.py after_encode.py macenc_guides.py macenc_features.py
        web/macenc_web.py web/index.html systemd/macenc-web.service.in systemd/media-encode@.service.in
        web/brand/icon.svg web/brand/favicon.svg web/brand/logo.svg web/brand/logo-on-light.svg
        web/brand/icon-180.png web/brand/icon-512.png
        systemd/media-encode-scan.service.in systemd/media-encode-scan.timer.in)
+# features/ and web/features/ go in whole (one file per feature, see features/README.md), never backups
+while IFS= read -r f; do FILES+=("$f"); done < <(cd "$APP" && ls -1 features/*.py features/README.md web/features/*.html web/features/*.js web/features/*.css 2>/dev/null)
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/macenc"
 for f in "${FILES[@]}"; do install -D -m "$(stat -c %a "$APP/$f")" "$APP/$f" "$STAGE/macenc/$f"; done

@@ -5,7 +5,6 @@
   season_still_arriving(path) is Sonarr still downloading or importing more of this episode's season?
   tag_encoded(paths)          add the "macenc-encoded" tag to the movies/shows these files belong to
   x265_status()               how the Radarr/Sonarr quality profiles score x265 releases (read only)
-  tell_bazarr(path)           ask Bazarr to look at the new file's subtitles again
 
 Nothing here deletes anything in Radarr/Sonarr. The only changes are adding a tag (and creating
 the tag itself the first time).
@@ -184,29 +183,6 @@ def x265_status():
             result.append({"app": app, "profile": profile["name"], "titles": in_use[profile["id"]], "scores": scores,
                            "prefers_x265": any(score > 0 for score in scores.values())})
     return result
-
-
-# ---------------------------------------------------------------- bazarr ---
-def tell_bazarr(path):
-    """Ask Bazarr to rescan the movie/show the new file belongs to, then re-sync its subtitles to the
-    new file (Settings → Integrations → Bazarr). Returns a log message ("" if Bazarr isn't set up)."""
-    cfg = core.load_config()
-    bazarr = cfg.get("bazarr") or {}
-    if not bazarr.get("enabled") or not bazarr.get("url") or not bazarr.get("api_key"):
-        return ""
-    app, item = find_item(path)
-    if not item:
-        return "bazarr: this file isn't in Radarr/Sonarr, nothing to tell Bazarr"
-    endpoint, id_name = ("movies", "radarrid") if app == "radarr" else ("series", "seriesid")
-    try:
-        for action in ("scan-disk", "sync"):
-            request = urllib.request.Request(f"{bazarr['url'].rstrip('/')}/api/{endpoint}", method="PATCH",
-                                             data=urllib.parse.urlencode({id_name: item["id"], "action": action}).encode(),
-                                             headers={"X-API-KEY": bazarr["api_key"]})
-            urllib.request.urlopen(request, timeout=30).read()
-        return f"bazarr: subtitles re-checked for {item['title']}"
-    except Exception as e:
-        return f"bazarr: request failed ({e})"
 
 
 if __name__ == "__main__":

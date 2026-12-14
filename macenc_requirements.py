@@ -39,58 +39,7 @@ def _item(group, name, why, state, found="", install=None, **extra):
     return {"group": group, "name": name, "why": why, "state": state, "found": found, "install": install or {}, **extra}
 
 
-def bazarr_status(cfg):
-    """Is Bazarr there, and does it accept our API key? Returns "missing", "no key", "bad key" or "ok"."""
-    bazarr = cfg.get("bazarr") or {}
-    url = (bazarr.get("url") or "").rstrip("/")
-    if not url or not _reachable(url):
-        return "missing"
-    if not bazarr.get("api_key"):
-        return "no key"
-    request = urllib.request.Request(url + "/api/system/status", headers={"X-API-KEY": bazarr["api_key"]})
-    try:
-        urllib.request.urlopen(request, timeout=5).read()
-        return "ok"
-    except Exception:
-        return "bad key"
-
-
-BAZARR_ADVICE = ("Recommended if you use subtitles. Bazarr downloads missing subtitles for everything in Radarr and Sonarr, "
-                 "in the languages you choose, and Plex shows them. A re-encode replaces the video file, and subtitles are "
-                 "matched to the exact file: with this switched on, macenc asks Bazarr to rescan and re-sync each title's "
-                 "subtitles right after its encode, so they stay in time.")
-BAZARR_STEPS = [
-    "Easiest is Docker, next to Radarr and Sonarr (same Docker network if they run in Docker):",
-    "docker run -d --name bazarr --restart unless-stopped -p 6767:6767 -e PUID=1000 -e PGID=1000 "
-    "-v /path/to/bazarr-config:/config -v /path/to/movies:/movies -v /path/to/tv:/tv lscr.io/linuxserver/bazarr:latest",
-    "Mount the movie and TV folders at the same paths Radarr and Sonarr see, so no path mapping is needed.",
-    "Open http://this-pc:6767 → Settings → General: turn on a login (Forms). Then Settings → Radarr and Sonarr: "
-    "add their address and API key; Settings → Languages: make a language profile; Settings → Providers: add one "
-    "or more (OpenSubtitles.com needs a free account).",
-    "Copy the API key from Bazarr → Settings → General into macenc Settings → Integrations → Bazarr, then switch it on here.",
-]
-
-
-def bazarr_item(cfg, group):
-    """Bazarr's line on the Requirements page, with its on/off switch and install advice."""
-    bazarr = cfg.get("bazarr") or {}
-    status = bazarr_status(cfg)
-    switched_on = bool(bazarr.get("enabled"))
-    url = bazarr.get("url", "")
-    if status == "missing":
-        state = "warn" if switched_on else "optional"
-        found = f"not found at {url}" + (" · switched on, but nothing answers" if switched_on else "")
-    elif status == "no key":
-        state, found = "warn", f"found at {url} · paste its API key in Settings → Integrations → Bazarr"
-    elif status == "bad key":
-        state, found = "warn", f"found at {url} · it refused the API key, check Settings → Integrations → Bazarr"
-    else:
-        state, found = ("ok", f"{url} · connected") if switched_on else ("off", f"{url} · installed, switched off")
-    installed = status != "missing"
-    return _item(group, "Bazarr (subtitles)", "Re-checks the subtitles of each re-encoded movie or episode.", state, found,
-                 toggle={"setting": "bazarr", "on": switched_on, "can_turn_on": status == "ok"},
-                 advice="" if installed else BAZARR_ADVICE, steps=[] if installed else BAZARR_STEPS,
-                 link="https://wiki.bazarr.media/")
+OTHER_SOFTWARE = "Other software it works with (each one optional)"   # group for optional apps (features use it too)
 
 
 APT, DNF, PAC = "apt", "dnf", "pacman"
@@ -154,7 +103,7 @@ def checks(cfg=None):
                      "ok" if pdftotext_path else "optional", "installed" if pdftotext_path else "",
                      {APT: "sudo apt install poppler-utils", DNF: "sudo dnf install poppler-utils", PAC: "sudo pacman -S poppler"}))
     # --- other software it works with ---
-    other_software_group = "Other software it works with (each one optional)"
+    other_software_group = OTHER_SOFTWARE
     for app, label, why in (("radarr", "Radarr", "Movies page, and telling Radarr about re-encoded movies."),
                             ("sonarr", "Sonarr", "TV Shows page, and telling Sonarr about re-encoded episodes.")):
         app_settings = cfg["arr"][app]
@@ -162,7 +111,12 @@ def checks(cfg=None):
         key = arr_notify.api_key(cfg, app)
         state = "off" if not key else ("ok" if _reachable(app_settings["url"].rstrip("/") + "/ping") else "warn")
         items.append(_item(other_software_group, label, why, state, app_settings["url"] + (" · reachable" if state == "ok" else " · not reachable" if state == "warn" else "")))
-    items.append(bazarr_item(cfg, other_software_group))
+    import macenc_features                    # each feature can add its own lines (Bazarr does)
+    for feature_name, feature_items in macenc_features.run_hook("requirements", cfg):
+        if isinstance(feature_items, str):     # the feature failed: show that instead of hiding it
+            items.append(_item(other_software_group, feature_name, "A feature in features/ could not check itself.", "warn", feature_items))
+        else:
+            items.extend(feature_items or [])
     plex = cfg["plex"]
     plex_state = "off" if not (plex["enabled"] and plex["token"]) else ("ok" if _reachable(plex["url"].rstrip("/") + "/identity") else "warn")
     items.append(_item(other_software_group, "Plex Media Server", "Rescans just the changed folder after each encode.", plex_state,

@@ -1,5 +1,6 @@
-#!/usr/bin/env python3
-"""New arrivals (1.24.0): what Radarr and Sonarr downloaded lately, and when macenc gets to it.
+"""New tab, as a feature (1.24.0; a feature since 1.25.0): what Radarr and Sonarr downloaded lately, and when macenc gets to it.
+
+Adds: the "New" tab (web/features/new.html/.js/.css), GET /api/new?days=N, and a setting for how far back it looks.
 
   new_arrivals(workers_now, days)   {"movies": [...], "tv": [...]} for the "New" tab
   encode_speeds()                   how many seconds each GPU needs per GB, measured from encode.log
@@ -17,12 +18,13 @@ Each item is one file, with a state:
 Read only: this asks Radarr/Sonarr for their queue and history and never changes anything there.
 Radarr/Sonarr being optional, every part returns empty lists when they aren't set up.
 """
-import datetime, os, re, statistics, sys, time
+import datetime, os, re, statistics, time
 
-sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import macenc_core as core  # noqa: E402
-import arr_notify  # noqa: E402
-import arr_extras  # noqa: E402
+import macenc_core as core
+import macenc_features as features
+from macenc_features import Feature
+import arr_notify
+import arr_extras
 
 ARR_CACHE_SECONDS = 60           # Radarr/Sonarr queue and history: asked at most once a minute
 DEFAULT_SECONDS_PER_GB = 150     # used until a GPU has finished a few files of that resolution
@@ -328,6 +330,20 @@ def describe(item, path, done, skipped, verdicts, encoding, queued, plan, speeds
         item.update(state="not_queued", detail="Not in macenc's queue yet: the hourly scan will pick it up.")
 
 
-if __name__ == "__main__":
-    import json
-    print(json.dumps(new_arrivals([], int(sys.argv[1]) if len(sys.argv) > 1 else 14), indent=1)[:4000])
+def api_new(query):
+    """GET /api/new?days=N (N: 1-60; without it, the setting below)."""
+    days = (query.get("days") or [""])[0]
+    workers_now = features.service("workers", [])
+    return new_arrivals(workers_now, int(days) if days.isdigit() else core.load_config()["new_tab"]["days"])
+
+
+FEATURE = Feature(
+    name="new", title="New tab",
+    description="Movies and TV shows Radarr/Sonarr brought in lately, with about when each reaches a GPU and how long it takes.",
+    settings="new_tab", defaults={"days": 14},
+    fields=[{"key": "days", "type": "int", "min": 1, "max": 60, "label": "Days the New tab looks back by default",
+             "help": "The tab's own drop-down can still pick 3, 7, 14 or 30 days."}],
+    settings_page="library",
+    get={"/api/new": api_new},
+    tab={"label": "New", "after": "dash"},
+)

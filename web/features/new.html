@@ -1,0 +1,17 @@
+  <main id="newTab" class="hidden">
+    <section class="card mvbar">
+      <span class="nw-sub"><button id="newMov" class="on">Movies</button> <button id="newTv">TV Shows</button></span>
+      <select id="newDays" title="How far back to look">
+        <option value="3">Last 3 days</option><option value="7">Last 7 days</option><option value="14" selected>Last 14 days</option><option value="30">Last 30 days</option>
+      </select>
+      <button id="newRefresh">Refresh</button>
+      <span id="newSum" class="muted"></span>
+    </section>
+    <section class="card" id="newHelp">
+      <p class="muted" style="margin:0">New downloads from Radarr (movies) and Sonarr (TV). When qBittorrent finishes, Radarr/Sonarr copy
+        the file into your library and tell macenc, which checks it and puts it at the front of the queue, ahead of the older backlog.
+        Start times and lengths are estimates from how fast each GPU did similar files before.</p>
+    </section>
+    <div id="newList" class="nw-list"></div>
+  </main>
+
