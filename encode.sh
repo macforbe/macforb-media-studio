@@ -297,14 +297,18 @@ while true; do
   fi
   MAP=(-c copy "${SEL[@]}")
 
-  # p5 + quarter-res multipass: 2x faster than p7 at the same size (benchmarked).
-  ENC=(-c:v hevc_nvenc -preset p5 -tune hq -profile:v main10
+  # Speed (Settings → Encoding → Encoding speed, features/speed.py): NVENC preset + multipass.
+  # Default p5 + quarter-res multipass: 2x faster than p7 at the same size (benchmarked).
+  read -r NV_PRESET NV_MULTIPASS < <(python3 -I "$HERE/macenc_core.py" encoder-preset </dev/null)
+  [[ "${NV_PRESET:-}" =~ ^p[1-7]$ ]] || NV_PRESET=p5
+  [[ "${NV_MULTIPASS:-}" =~ ^(qres|fullres|disabled)$ ]] || NV_MULTIPASS=qres
+  ENC=(-c:v hevc_nvenc -preset "$NV_PRESET" -tune hq -profile:v main10
        -rc vbr -cq "$CQ" -b:v 0 -maxrate "$MAXR" -bufsize "$MAXR"
-       -spatial_aq 1 -temporal_aq 1 -rc-lookahead 32 -bf 4 -multipass qres)
+       -spatial_aq 1 -temporal_aq 1 -rc-lookahead 32 -bf 4 -multipass "$NV_MULTIPASS")
   # AV1: the same settings for the AV1 encoder (10-bit comes from the p010le input)
-  [ "$CODEC" = av1 ] && ENC=(-c:v av1_nvenc -preset p5 -tune hq
+  [ "$CODEC" = av1 ] && ENC=(-c:v av1_nvenc -preset "$NV_PRESET" -tune hq
        -rc vbr -cq "$CQ" -b:v 0 -maxrate "$MAXR" -bufsize "$MAXR"
-       -spatial-aq 1 -temporal-aq 1 -rc-lookahead 32 -multipass qres)
+       -spatial-aq 1 -temporal-aq 1 -rc-lookahead 32 -multipass "$NV_MULTIPASS")
   # audio-only shrink: the video is copied exactly as it is
   [ "$AUDIO_ONLY" = 1 ] && ENC=(-c:v copy)
 
@@ -336,7 +340,8 @@ while true; do
     run_ff -i "$FF_IN" "${MAP[@]}" -map_metadata 0 -map_chapters 0 "${ENC[@]}" "$FF_OUT"
     rc=$?
   else
-    log "ENCODE [$RES hdr=$HDR cq=$CQ$([ "$CODEC" = av1 ] && echo " av1")$([ "${STYLE:-}" = animation ] && echo " animation")] $SRC"
+    # STYLE: animation, title-best, title-smaller (quality chosen on the title's page), or normal
+    log "ENCODE [$RES hdr=$HDR cq=$CQ$([ "$CODEC" = av1 ] && echo " av1")$([ -n "${STYLE:-}" ] && [ "$STYLE" != normal ] && echo " $STYLE")$([ "$NV_PRESET" != p5 ] && echo " $NV_PRESET")] $SRC"
     # Full-GPU pipeline first; CPU-decode fallback for formats the GPU can't decode.
     run_ff -hwaccel cuda -hwaccel_output_format cuda -i "$FF_IN" \
       "${MAP[@]}" -map_metadata 0 -map_chapters 0 \

@@ -22,7 +22,7 @@ Command line (used by the scripts)
   macenc_core.py plex-refresh PATH   ask Plex to rescan the folder holding PATH
   macenc_core.py folders             print the watch folders, one per line
   macenc_core.py quality RES HDR [WORKER [FILE]]  print "CQ MAXRATE MIN_SAVING CODEC [STYLE]" for encode.sh (Settings →
-                                     Encoding); with FILE, STYLE is "animation" or "normal"
+                                     Encoding); with FILE, STYLE is "animation", "normal", or title-best / title-smaller (a quality chosen on the title's details page)
   macenc_core.py video-length FILE   length of the main video track in seconds (encode.sh's check)
   macenc_core.py checked-small FILE  remember that FILE was checked and isn't worth encoding (encode.sh)
   macenc_core.py worker-env WORKER   shell variables for one GPU worker (used by encode.sh)
@@ -45,7 +45,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.28.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.29.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -84,7 +84,7 @@ CACHE = DATA / "cache"
 # What `mediaenc move-data` copies (files and folders inside DATA)
 DATA_ITEMS = ["config.json", "macenc.db", "candidates.tsv", "done.tsv", "skipped.tsv", "originals.tsv", "encoded-details.tsv",
               "library-encodings.tsv", "audio.csv", "report.txt", "encode.log", "pathmap.conf", "workers.conf",
-              "logs", "cache", "state", "queue", "keys", "web/auth.json", "backups"]
+              "title-quality.json", "logs", "cache", "state", "queue", "keys", "web/auth.json", "backups"]
 VIDEO_EXT = re.compile(r"\.(mkv|mp4|m4v|avi|ts|m2ts|mov|wmv)$", re.I)
 SETTLE_SECONDS = 120          # a file must be unchanged this long before it's picked (still importing)
 
@@ -228,6 +228,25 @@ def quality(res, hdr, cfg=None, animated=False):
     if animated and cfg["encode"].get("animation", True):
         return cq + ANIMATION_STEP["cq"], round(max_rate * ANIMATION_STEP["cap"], 2)
     return cq, max_rate
+
+
+def title_choice(path, cfg):
+    """A quality preset chosen for this file's movie/show on its details page ('quality' or 'smaller'), or None.
+    Comes from features (features/title_quality.py, hook "encode_quality")."""
+    import macenc_features
+    for _, level in macenc_features.run_hook("encode_quality", path, cfg):
+        if level in ENCODE_PRESETS:
+            return level
+    return None
+
+
+def excluded(path, cfg):
+    """Why this file must never be encoded (a feature's "exclude" hook, e.g. Never encode on its details page), or None."""
+    import macenc_features
+    for name, reason in macenc_features.run_hook("exclude", path, cfg):
+        if reason and isinstance(reason, str) and not reason.startswith(f"{name}: "):   # "<name>: Error…" = the hook failed
+            return reason
+    return None
 
 
 def _preset_quality(res, hdr, cfg):
@@ -676,6 +695,8 @@ def backlog(cfg=None, with_claimed=True):
         path = item["path"]
         if path in done or path in skipped or not any(path.startswith(f + "/") for f in folders):
             continue
+        if excluded(path, cfg):                   # "Never encode" on its details page
+            continue
         try:
             item["size"] = os.stat(path).st_size
         except OSError:
@@ -707,6 +728,10 @@ def pick(worker, list_file=None, audio_ok=False):
             if waiting_for_season(path, added, cfg):
                 continue                              # more of this season is still arriving: do it all together
             con.execute("DELETE FROM queue WHERE id=?", (queue_id,))
+            reason = excluded(path, cfg)
+            if reason:                                # "Never encode" on its details page: drop it from the queue
+                log_line(f"QUEUE skip ({reason}): {path}")
+                continue
             return f"QUEUE\t{path}"
     if list_file and Path(list_file).resolve() != CANDIDATES.resolve():
         items = [item for item in read_candidates(list_file) if item["path"] not in claimed]
@@ -1250,6 +1275,12 @@ def main(argv):
             except Exception:
                 animated = False
         cq, max_rate_mbps = quality(argv[2], argv[3] == "1", cfg, animated)
+        style = "animation" if animated else "normal"
+        level = title_choice(argv[5], cfg) if len(argv) > 5 else None
+        if level:                     # quality chosen for this title on its details page (1.29.0)
+            title_cfg = dict(cfg, encode=dict(cfg["encode"], preset=level))
+            cq, max_rate_mbps = quality(argv[2], argv[3] == "1", title_cfg, animated and level == "smaller")
+            style = {"quality": "title-best", "smaller": "title-smaller"}[level] + ("+animation" if animated and level == "smaller" else "")
         codec = codec_for(argv[4], cfg) if len(argv) > 4 else "hevc"
         if codec == "av1":
             cq, max_rate_mbps = av1_quality(cq, max_rate_mbps)
@@ -1257,7 +1288,14 @@ def main(argv):
         # still running reads exactly three values
         # (1.20.0 asks with the file too and gets a 5th value; older ones get what they expect)
         print(int(cq), f"{int(float(max_rate_mbps) * 1000)}k", int(cfg["encode"]["min_saving"]),
-              *([codec] if len(argv) > 4 else []), *(["animation" if animated else "normal"] if len(argv) > 5 else []))
+              *([codec] if len(argv) > 4 else []), *([style] if len(argv) > 5 else []))
+    elif cmd == "encoder-preset":     # encoder-preset -> "p5 qres": NVENC preset + multipass (features/speed.py)
+        try:
+            import macenc_features
+            macenc_features.all_features()                          # loads features/*.py
+            print(sys.modules["macenc_feature_speed"].encoder_preset(load_config()))
+        except Exception:
+            print("p5 qres")
     elif cmd == "video-length":       # video-length FILE -> seconds (empty if unreadable)
         length = video_length(argv[2])
         print(f"{length:.3f}" if length else "")

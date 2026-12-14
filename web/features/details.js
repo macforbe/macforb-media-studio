@@ -108,9 +108,24 @@
       </div>`;
   }
 
+  // "Quality for this title" (features/title_quality.py); left out when that feature isn't installed
+  const QUALITY_HELP = {quality: "Best quality: lower CQ and higher bitrate caps, for favourites and grainy films. Files come out bigger.",
+    normal: "Uses the quality from Settings → Encoding.", smaller: "Smaller files: a little more compression.",
+    never: "Never encoded: it's off the waiting list and the queue."};
+  function qualityCard(d) {
+    const tq = d.title_quality;
+    if (!tq || d.kind === "file") return "";
+    const encoded = d.kind === "movie" ? d.state?.status === "encoded" : (d.enc?.encoded || 0) > 0;
+    return `<section class="card"><h2>Quality for this title</h2>
+      <div class="dt-seasons" id="dtQuality">${Object.entries(tq.levels).map(([level, label]) =>
+        `<button data-quality="${level}" class="${level === tq.level ? "on" : ""}">${esc(label)}</button>`).join("")}</div>
+      <div class="muted small">${esc(tq.auto || QUALITY_HELP[tq.level] || "")}
+        ${encoded ? " Files that are already encoded stay as they are: macenc doesn't keep originals, so better quality for those needs a fresh download in " + (d.kind === "movie" ? "Radarr" : "Sonarr") + "." : ""}</div></section>`;
+  }
+
   function movieBody(d) {
     const s = d.state || {};
-    return `<section class="card"><h2>macenc</h2>
+    return `${qualityCard(d)}<section class="card"><h2>macenc</h2>
         <div class="dt-state"><span class="big">${esc(stateText(s) || "No file")}</span></div>
         ${facts([["Before", s.before && gb(s.before)], ["After", s.after && gb(s.after)],
                  ["Quality check", s.score && `${esc(s.score.method)} ${s.score.score}${s.score.low ? " · low, kept the original" : ""}`]])}</section>
@@ -144,7 +159,7 @@
     return `<section class="card wide"><div class="row"><h2>Episodes</h2><span class="muted small">${d.files} of ${d.episodes} episodes on disk · ${gb(d.size)}</span></div>
         <div class="dt-seasons">${seasons.map(x => `<button data-season="${x.n}" class="${x.n === season ? "on" : ""}">${x.n ? "Season " + x.n : "Specials"}</button>`).join("")}</div>
         <div id="dtEpisodes">${episodesHtml(d)}</div></section>
-      <section class="card"><h2>macenc</h2>
+      ${qualityCard(d)}<section class="card"><h2>macenc</h2>
         <div class="dt-state"><span class="big">${e.encoded || 0}</span><span class="muted">encoded · saved ${gb(e.saved || 0)}</span></div>
         ${facts([["Waiting", e.waiting], ["In queue", e.queued], ["Encoding now", e.encoding], ["Skipped", e.skipped]])}</section>
       <section class="card"><h2>About</h2>${facts([["Network", esc(d.network)], ["Status", esc(d.show_status)], ["Rated", esc(d.cert)],
@@ -162,6 +177,8 @@
     let d;
     try { [d] = await Promise.all([api("/api/details?" + query), arrLinks()]); }
     catch (err) { $("dtHead").innerHTML = `<div class="err">${esc(err.message)}</div>`; return; }
+    if (d.kind === "movie" || d.kind === "show")                 // the quality choice, if that feature is installed
+      d.title_quality = await api(`/api/title-quality?key=${d.kind}:${d.id}`).catch(() => null);
     if (queryFromHash() !== query) return;            // you clicked something else meanwhile
     if (d.error) { $("dtHead").innerHTML = `<div class="dt-info"><h1>Not found</h1><div class="dt-overview">${esc(d.error)}</div></div>`; return; }
     current = Object.assign(d, {_query: query});
@@ -179,6 +196,13 @@
       season = +b.dataset.season;
       $("detailsTab").querySelectorAll("[data-season]").forEach(x => x.classList.toggle("on", x === b));
       $("dtEpisodes").innerHTML = episodesHtml(current);
+      return;
+    }
+    if (b.dataset.quality) {
+      try {
+        const r = await api("/api/title-quality", {key: `${current.kind}:${current.id}`, level: b.dataset.quality});
+        toast(r.message); load(current._query);
+      } catch (err) { toast(err.message); }
       return;
     }
     const action = b.dataset.dt; if (!action) return;

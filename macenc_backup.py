@@ -18,7 +18,8 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import macenc_core as core  # noqa: E402
 
 FILES = ["config.json", "web/auth.json", "keys/id_ed25519", "keys/id_ed25519.pub", "candidates.tsv", "done.tsv",
-         "skipped.tsv", "originals.tsv", "encoded-details.tsv", "pathmap.conf", "workers.conf"]
+         "skipped.tsv", "originals.tsv", "encoded-details.tsv", "pathmap.conf", "workers.conf",
+         "title-quality.json"]
 
 
 def backup_now(cfg=None):

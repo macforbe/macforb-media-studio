@@ -30,6 +30,8 @@ HOOKS = {
     "after_encode": "after_encode(path, cfg) → list of log lines. A file was just replaced by its encode.",
     "requirements": "requirements(cfg) → list of items (macenc_requirements._item) for the Requirements page.",
     "heat": "heat(event, worker_id, temperature, cfg): event 'paused' (GPU reached pause_at) or 'resumed'. Called by the heat guard.",
+    "encode_quality": "encode_quality(path, cfg) → 'quality', 'smaller' or None: a quality preset for this one file (macenc_core.quality).",
+    "exclude": "exclude(path, cfg) → reason text or None: never encode this file (dropped from the backlog and the queue).",
 }
 FIELD_TYPES = ("bool", "text", "url", "secret", "int", "select", "folder")
 NAME = re.compile(r"^[a-z][a-z0-9_]{1,30}$")

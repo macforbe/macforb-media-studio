@@ -2,6 +2,13 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.29.0 – 2026-12-14
+- New: **quality per title** (feature `title_quality`). On a movie's or show's details page, "Quality for this title": Best quality (CQ 24/25 and higher caps, no animation step), Normal, Smaller files, or Never encode (dropped from the waiting list and the queue, with a log line). Only files that aren't encoded yet change; originals aren't kept, so an encoded file needs a fresh download for better quality. Choices live in `title-quality.json` in the data folder (backed up, moved by move-data).
+- New: **blockbusters get Best quality by themselves** (Settings → Encoding → Quality per title, off by default). Uses the Popularity rule (IMDb votes ≥ 250,000, or new and popular; minimum rating). The details page says why ("Blockbuster (1,034,694 IMDb votes)"); a choice on the page always wins, including Normal.
+- New: **encoding speed** (feature `speed`, Settings → Encoding): Faster (NVENC p3), Balanced (p5, as before) or Slowest (p7, full-res multipass). On these cards p7 made the same size files as p5 at half the speed, so Slowest is only for a little extra detail. Applies from each GPU's next start.
+- The encode log shows the choice: `ENCODE [4K hdr=1 cq=24 title-best] …`, and the speed when it isn't p5.
+- Plug-in system: hooks `encode_quality` and `exclude`.
+
 ## 1.28.0 – 2026-12-13
 - New: **details page** (feature `details`). Click a poster or title anywhere (Encoding now, Up next, Recently finished, the waiting list, the New, Movies and TV Shows tabs) to open the title's own page, Apple TV style: its fan art across the top, poster, title, year, runtime, rating, genres, IMDb/TMDb/Rotten Tomatoes/Metacritic scores, the story, and buttons: Encode next, Trailer, Rescan in Plex, and links to Radarr/Sonarr, IMDb, TMDb/TVDB.
   - Movies: macenc's state (encoded and saved, waiting, skipped and why, quality check), the file (video, HDR, audio, subtitles, size, quality, path) and Radarr's info (studio, collection, added, monitored).
