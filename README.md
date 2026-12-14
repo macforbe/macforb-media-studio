@@ -110,6 +110,10 @@ mediaenc queue | done | report | log
 | `web/auth.json` | your login (hashed password) |
 | `keys/` | macenc's SSH key for other machines |
 
+## Adding features
+Each feature is one file in `features/` (and its page files in `web/features/`); macenc connects its settings,
+Settings card, routes, tab, background jobs and hooks by itself. How-to and template: `features/README.md`.
+
 ## Update / uninstall
 Replace the program files with the new version (keep `config.json`, `macenc.db`, the `.tsv` files,
 `web/auth.json`, `keys/`) and run `./install.sh` again. `./uninstall.sh` stops and removes the
