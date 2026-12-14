@@ -45,7 +45,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.29.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.30.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -1164,13 +1164,31 @@ def plex_item_for(path, cfg):
     return None
 
 
+def plex_busy(cfg):
+    """Is Plex analysing something right now (loudness, markers, thumbnails…)? From its /activities list."""
+    try:
+        activities = ET.fromstring(plex_request(cfg, "/activities"))
+    except Exception:
+        return False                         # can't tell: the analyse request itself will report the problem
+    return any(activity.get("type", "").startswith(("media.generate", "library.analyze", "media.analyze"))
+               for activity in activities.iter("Activity"))
+
+
 def plex_analyze_due():
-    """Called every minute by the web service: ask Plex to analyse each new file whose rescan has had
-    time to finish. Analysing is what makes Plex look for intro and credit markers again (with its
-    "Generate intro/credits markers" settings on). Returns log messages."""
+    """Called every minute by the web service: ask Plex to analyse a new file whose rescan has had time to
+    finish. Analysing is what makes Plex look for intro and credit markers again (with its "Generate
+    intro/credits markers" settings on); it also measures loudness, which is heavy on the processor.
+    So (1.30.0): one file per call, only when Plex isn't analysing anything already, and only in the
+    hours of features/plex_schedule.py (hook "plex_analyze_wait"). Returns log messages."""
     cfg = load_config()
+    import macenc_features
+    if any(isinstance(reason, str) and reason.startswith("waiting")
+           for _, reason in macenc_features.run_hook("plex_analyze_wait", cfg)):
+        return []
     with db() as con:
-        due = con.execute("SELECT path, tries FROM plex_analyze WHERE due <= ?", (time.time(),)).fetchall()
+        due = con.execute("SELECT path, tries FROM plex_analyze WHERE due <= ? ORDER BY due LIMIT 1", (time.time(),)).fetchall()
+    if due and cfg["plex"]["enabled"] and cfg["plex"]["token"] and plex_busy(cfg):
+        return []                            # Plex is still busy with the last one: try again next minute
     messages = []
     for path, tries in due:
         try:

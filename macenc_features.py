@@ -32,6 +32,7 @@ HOOKS = {
     "heat": "heat(event, worker_id, temperature, cfg): event 'paused' (GPU reached pause_at) or 'resumed'. Called by the heat guard.",
     "encode_quality": "encode_quality(path, cfg) → 'quality', 'smaller' or None: a quality preset for this one file (macenc_core.quality).",
     "exclude": "exclude(path, cfg) → reason text or None: never encode this file (dropped from the backlog and the queue).",
+    "plex_analyze_wait": "plex_analyze_wait(cfg) → reason text or None: hold macenc's Plex analyse requests for now (features/plex_schedule.py).",
 }
 FIELD_TYPES = ("bool", "text", "url", "secret", "int", "select", "folder")
 NAME = re.compile(r"^[a-z][a-z0-9_]{1,30}$")

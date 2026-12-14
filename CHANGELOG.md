@@ -2,6 +2,11 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.30.0 – 2026-12-14
+- Fixed: **Plex analysis no longer slows the PC down all day.** After each encode macenc asks Plex to analyse the new file (intro/credits markers); Plex also measures audio loudness then, on every core. With 10–15 encodes an hour that kept the processor busy (load ~20 on 16 threads on 2026-12-14). Now macenc sends these requests one at a time, only when Plex isn't already analysing something (its /activities list), and by default only between 2 and 7 in the morning (new feature `plex_schedule`, Settings → Integrations → Plex analysis schedule: those hours, or right after each encode). Files encoded during the day wait until then.
+- On this PC: Plex's hidden setting `LoudnessAnalysisThreads` set from 0 (every core) to 2.
+- Plug-in system: hook `plex_analyze_wait`.
+
 ## 1.29.0 – 2026-12-14
 - New: **quality per title** (feature `title_quality`). On a movie's or show's details page, "Quality for this title": Best quality (CQ 24/25 and higher caps, no animation step), Normal, Smaller files, or Never encode (dropped from the waiting list and the queue, with a log line). Only files that aren't encoded yet change; originals aren't kept, so an encoded file needs a fresh download for better quality. Choices live in `title-quality.json` in the data folder (backed up, moved by move-data).
 - New: **blockbusters get Best quality by themselves** (Settings → Encoding → Quality per title, off by default). Uses the Popularity rule (IMDb votes ≥ 250,000, or new and popular; minimum rating). The details page says why ("Blockbuster (1,034,694 IMDb votes)"); a choice on the page always wins, including Normal.
