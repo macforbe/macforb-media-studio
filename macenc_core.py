@@ -45,7 +45,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.30.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.30.1"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -647,12 +647,22 @@ def read_candidates(path=CANDIDATES):
 
 
 def claimed_paths():
+    """Files a GPU is working on now: one file per claim in state/claims, holding "worker<TAB>path".
+    An EMPTY claim older than 2 minutes is left over from a worker that stopped between creating the file
+    and writing into it. It names no file, yet still blocks its file: pick() offered that file, the claim
+    failed, and both GPUs sat "Backlog done" for 1.5 hours with 681 files waiting (2026-12-14). Clear those."""
     paths = set()
     for claim_file in (STATE / "claims").glob("*"):
         try:
-            paths.add(claim_file.read_text().rstrip("\n").split("\t")[-1])
+            text = claim_file.read_text().rstrip("\n")
+            if not text and time.time() - claim_file.stat().st_mtime > 120:
+                claim_file.unlink()
+                log_line(f"Cleared an empty claim left by a stopped worker ({claim_file.name})")
+                continue
+            paths.add(text.split("\t")[-1])
         except OSError:
             pass
+    paths.discard("")
     return paths
 
 

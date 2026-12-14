@@ -2,6 +2,9 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.30.1 – 2026-12-14
+- Fixed: **both GPUs stopped with "Backlog done" while 681 files were waiting.** A claim file in state/claims was empty (its worker stopped between creating it and writing the file name into it, 2026-12-13 17:34). It blocked the first backlog file, and because a lost claim ends the search for that round, the GPUs never got past it. Empty claims older than 2 minutes are now cleared (and logged) when a GPU looks for its next file.
+
 ## 1.30.0 – 2026-12-14
 - Fixed: **Plex analysis no longer slows the PC down all day.** After each encode macenc asks Plex to analyse the new file (intro/credits markers); Plex also measures audio loudness then, on every core. With 10–15 encodes an hour that kept the processor busy (load ~20 on 16 threads on 2026-12-14). Now macenc sends these requests one at a time, only when Plex isn't already analysing something (its /activities list), and by default only between 2 and 7 in the morning (new feature `plex_schedule`, Settings → Integrations → Plex analysis schedule: those hours, or right after each encode). Files encoded during the day wait until then.
 - On this PC: Plex's hidden setting `LoudnessAnalysisThreads` set from 0 (every core) to 2.
