@@ -456,7 +456,7 @@ class Encoder:
     def summary():
         done, skipped = core.read_done(), core.read_skipped()
         total = sum(1 for _ in core.CANDIDATES.open()) if core.CANDIDATES.exists() else 0
-        recent = [{"name": os.path.basename(path), "before": old_size, "after": new_size, "poster": poster_query(path)}
+        recent = [{"name": os.path.basename(path), "file": path, "before": old_size, "after": new_size, "poster": poster_query(path)}
                   for path, (old_size, new_size) in list(done.items())[-15:][::-1]]
         return {"done": len(done), "skipped": len(skipped), "total": total,
                 "before": sum(old_size for old_size, _ in done.values()), "after": sum(new_size for _, new_size in done.values()), "recent": recent}

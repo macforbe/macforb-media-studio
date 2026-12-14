@@ -1119,14 +1119,17 @@ function niceTitle(fileName) {
 const queueSource = source => ({changed: "changed file", you: "added by you", scan: "found by a scan", download: "new download", retry: "retry"}[source] || source);
 const posterUrl = (query, size) => `/api/poster?${esc(query)}&${size === "fanart" ? "art=fanart" : "s=" + size}`;
 
+// data-details="…": click it to open the details page (features/details.py); harmless without that feature
+const detailsFor = file => file ? ` data-details="${esc("path=" + encodeURIComponent(file))}"` : "";
+
 // one poster in a shelf; the title shows on a dark tile when there's no poster
-function posterTile(fileName, poster, {rank, badge, sub, acts} = {}) {
+function posterTile(fileName, poster, {rank, badge, sub, acts, file} = {}) {
   const t = niceTitle(fileName);
   return `<div class="tile" title="${esc(fileName)}">
-    <div class="art"><div class="ph">${esc(t.title)}</div>
+    <div class="art"${detailsFor(file)}><div class="ph">${esc(t.title)}</div>
       ${poster ? `<img loading="lazy" alt="" src="${posterUrl(poster, "medium")}" onerror="this.remove()">` : ""}
       ${rank ? `<span class="rank">${rank}</span>` : ""}${badge ? `<span class="saved">${esc(badge)}</span>` : ""}</div>
-    <div class="t">${esc(t.title)}</div><div class="s">${esc(sub || t.sub || "")}</div>
+    <div class="t"${detailsFor(file)}>${esc(t.title)}</div><div class="s">${esc(sub || t.sub || "")}</div>
     ${acts ? `<div class="acts">${acts}</div>` : ""}</div>`;
 }
 
@@ -1187,8 +1190,8 @@ function heroParts(w) {
   return {empty: false,
     background: c.poster ? `<img class="blurred" alt="" src="${posterUrl(c.poster, "large")}" onerror="this.remove()">
       <img class="fan" alt="" src="${posterUrl(c.poster, "fanart")}" onerror="this.remove()">` : "",
-    body: `${c.poster ? `<img class="hero-poster" alt="" src="${posterUrl(c.poster, "large")}" onerror="this.remove()">` : ""}
-      <div class="hero-info">${eyebrow}<h3>${esc(t.title)}</h3>${t.sub ? `<div class="subtitle">${esc(t.sub)}</div>` : ""}
+    body: `${c.poster ? `<img class="hero-poster"${detailsFor(c.file)} alt="" src="${posterUrl(c.poster, "large")}" onerror="this.remove()">` : ""}
+      <div class="hero-info">${eyebrow}<h3${detailsFor(c.file)}>${esc(t.title)}</h3>${t.sub ? `<div class="subtitle">${esc(t.sub)}</div>` : ""}
         <div class="meta"><span class="tag">${esc(c.res)}</span>${codec}<span class="pill ${w.state}">${w.state}</span></div>
         <div class="file">${esc(c.file)}</div>${progress}${notes}${buttons}</div>`};
 }
@@ -1239,13 +1242,13 @@ async function refresh() {
 
   $("qCount").textContent = d.queue.length ? `(${d.queue.length})` : "";
   setHtml($("queue"), d.queue.slice(0, 60).map((q, i) => posterTile(q.name, q.poster, {
-      rank: i + 1, sub: [niceTitle(q.name).sub, queueSource(q.source)].filter(Boolean).join(" · "),
+      rank: i + 1, file: q.file, sub: [niceTitle(q.name).sub, queueSource(q.source)].filter(Boolean).join(" · "),
       acts: `${i ? `<button data-top="${q.id}">To top</button>` : ""}<button class="danger" data-rm="${q.id}">Remove</button>`,
     })).join("") + (d.queue.length > 60 ? `<div class="tile"><div class="art"><div class="ph">+${d.queue.length - 60} more</div></div></div>` : "")
     || `<div class="empty">Empty. New downloads land here automatically.</div>`);
 
   setHtml($("recent"), t.recent.map(r => posterTile(r.name, r.poster, {
-      badge: `−${Math.round(100 * (1 - r.after / r.before))}%`, sub: `${gb(r.before)} → ${gb(r.after)}`,
+      badge: `−${Math.round(100 * (1 - r.after / r.before))}%`, file: r.file, sub: `${gb(r.before)} → ${gb(r.after)}`,
     })).join("") || `<div class="empty">Nothing finished yet.</div>`);
 
   const log = $("log"), atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
@@ -1261,7 +1264,7 @@ function renderBacklog() {
   const rows = backlog.filter(b => !q || b.file.toLowerCase().includes(q));
   $("bCount").textContent = `(${backlog.length})`;
   $("backlog").innerHTML = rows.slice(0, 400).map(b => `<tr>
-      <td class="name">${esc(b.name)}${b.claimed ? '<span class="tag">in progress</span>' : ""}<div class="muted small">${esc(b.file.replace(/\/[^/]+$/, ""))}</div></td>
+      <td class="name"><span${detailsFor(b.file)}>${esc(b.name)}</span>${b.claimed ? '<span class="tag">in progress</span>' : ""}<div class="muted small">${esc(b.file.replace(/\/[^/]+$/, ""))}</div></td>
       <td>${esc(b.res)}</td><td>${b.hdr === "SDR" ? '<span class="muted">SDR</span>' : esc(b.hdr)}</td>
       <td class="num">${gb(b.size)}</td><td class="num">${b.bitrate ? (b.bitrate/1000).toFixed(1) + " Mb/s" : "–"}</td>
       <td class="num">${b.claimed ? "" : `<button data-add="${esc(b.file)}">Encode next</button>`}</td></tr>`).join("")
@@ -1337,11 +1340,13 @@ async function loadFeatures() {
         const page = holder.querySelector("main") || holder;
         page.dataset.feature = f.name; page.classList.add("hidden");
         $("aboutTab").after(page);
-        const button = document.createElement("button");
-        button.textContent = f.tab.label || f.title; button.dataset.featureTab = f.name;
-        button.onclick = () => showTab(f.name);
-        const after = $(TAB_BUTTONS[f.tab.after]) || document.querySelector(`[data-feature-tab="${f.tab.after}"]`);
-        if (after) after.after(button); else document.querySelector("nav.tabs").appendChild(button);
+        if (!f.tab.hidden) {           // hidden: a page with no tab button, opened from elsewhere (like the details page)
+          const button = document.createElement("button");
+          button.textContent = f.tab.label || f.title; button.dataset.featureTab = f.name;
+          button.onclick = () => showTab(f.name);
+          const after = $(TAB_BUTTONS[f.tab.after]) || document.querySelector(`[data-feature-tab="${f.tab.after}"]`);
+          if (after) after.after(button); else document.querySelector("nav.tabs").appendChild(button);
+        }
       }
       if (f.files.js) await new Promise((done, failed) => {
         const script = document.createElement("script"); script.src = `/features/${f.name}.js`;
@@ -1674,9 +1679,9 @@ function renderMovies() {
     const st = m.status === "encoded" ? `Encoded · saved ${gb(+m.detail)}` : m.status === "skipped" ? `Skipped: ${m.detail}` : STATUS_TXT[m.status];
     const file = m.file ? [m.res, m.codec, m.hdr, m.audio, m.audio_tracks > 1 ? `${m.audio_tracks} audio` : "", m.subs ? `${m.subs} subs` : "", gb(m.size)].filter(Boolean).join(" · ") : "";
     return `<div class="mv">
-      ${mvPrefs.thumbnails ? `<div class="pic">${m.has_poster ? `<img loading="lazy" alt="" src="/api/poster?id=${m.id}&s=${mvPrefs.thumb_size}">` : ""}</div>` : ""}
+      ${mvPrefs.thumbnails ? `<div class="pic" data-details="movie=${m.id}">${m.has_poster ? `<img loading="lazy" alt="" src="/api/poster?id=${m.id}&s=${mvPrefs.thumb_size}">` : ""}</div>` : ""}
       <div class="info">
-        <h3>${esc(m.title)} <span class="muted">${esc(m.year)}</span></h3>
+        <h3 data-details="movie=${m.id}">${esc(m.title)} <span class="muted">${esc(m.year)}</span></h3>
         <div class="small muted">${[hrs, m.cert, m.genres.join(", ")].filter(Boolean).map(esc).join(" · ")}</div>
         ${rate ? `<div class="small">${esc(rate)}</div>` : ""}
         <div><span class="tag st-${m.status}">${esc(st)}</span>${m.quality ? `<span class="tag">${esc(m.quality)}</span>` : ""}${m.monitored ? "" : `<span class="tag" title="Radarr won't look for upgrades">Unmonitored</span>`}</div>
@@ -1768,9 +1773,9 @@ function renderShows() {
     const label = {encoding: "Encoding now", queued: "In queue", waiting: "Episodes waiting", encoded: "Encoded", fine: "Nothing to encode", missing: "No files"}[s.status];
     const years = s.first ? (s.show_status === "continuing" ? `${s.first}–` : s.last && s.last !== s.first ? `${s.first}–${s.last}` : s.first) : s.year;
     return `<div class="mv">
-      ${mvPrefs.thumbnails ? `<div class="pic">${s.has_poster ? `<img loading="lazy" alt="" src="/api/poster?tv=1&id=${s.id}&s=${mvPrefs.thumb_size}">` : ""}</div>` : ""}
+      ${mvPrefs.thumbnails ? `<div class="pic" data-details="show=${s.id}">${s.has_poster ? `<img loading="lazy" alt="" src="/api/poster?tv=1&id=${s.id}&s=${mvPrefs.thumb_size}">` : ""}</div>` : ""}
       <div class="info">
-        <h3>${esc(s.title)} <span class="muted">${esc(years)}</span></h3>
+        <h3 data-details="show=${s.id}">${esc(s.title)} <span class="muted">${esc(years)}</span></h3>
         <div class="small muted">${[s.network, s.cert, s.runtime && `${s.runtime} min episodes`, s.genres.join(", ")].filter(Boolean).map(esc).join(" · ")}</div>
         ${s.rating ? `<div class="small">Rating ${s.rating} <span class="muted">(${s.votes.toLocaleString()} votes)</span></div>` : ""}
         <div><span class="tag st-${s.status}">${esc(label)}</span><span class="tag">${s.show_status === "continuing" ? "Still airing" : "Ended"}</span>${s.monitored ? "" : `<span class="tag" title="Sonarr won't download new episodes">Unmonitored</span>`}</div>

@@ -2,6 +2,15 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.28.0 – 2026-12-13
+- New: **details page** (feature `details`). Click a poster or title anywhere (Encoding now, Up next, Recently finished, the waiting list, the New, Movies and TV Shows tabs) to open the title's own page, Apple TV style: its fan art across the top, poster, title, year, runtime, rating, genres, IMDb/TMDb/Rotten Tomatoes/Metacritic scores, the story, and buttons: Encode next, Trailer, Rescan in Plex, and links to Radarr/Sonarr, IMDb, TMDb/TVDB.
+  - Movies: macenc's state (encoded and saved, waiting, skipped and why, quality check), the file (video, HDR, audio, subtitles, size, quality, path) and Radarr's info (studio, collection, added, monitored).
+  - Shows: every season and episode with its file and macenc state, "Encode next" for waiting episodes, "Encode waiting episodes", and the episode you clicked highlighted.
+  - macenc history: the encode log lines for the title (which GPU, when, sizes, quality check, failures, stops).
+  - The address changes to `#details?…`, so the browser's Back button, bookmarks and reloads work.
+  - Settings → Library → Details page: optional Radarr/Sonarr addresses for the links, if the ones in Integrations only work on this PC.
+- Plug-in system: a feature tab can be `{"hidden": True}` (a page with no tab button).
+
 ## 1.27.0 – 2026-12-13
 - New look, "think Apple TV": near-black background with a soft glow, frosted-glass cards, capsule buttons (the main one white, like a focused Apple TV button), a tab bar in a frosted capsule with the open tab in white, big bold section titles, thin white progress bars, status pills with a live dot. Applies to every tab.
 - Dashboard → Encoding now: each GPU gets a big banner with the title's fan art from Radarr/Sonarr behind it (slowly moving), the poster, a clean title ("Solo Leveling", "S02E05 · …"), resolution and codec badges, progress and the buttons. A GPU that isn't encoding shows its state (Offline, All caught up, Stopped).

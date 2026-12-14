@@ -196,6 +196,12 @@ def title_of(app, record):
     return f'{series.get("title") or record.get("sourceTitle", "")}{label}{name}'
 
 
+def details_of(app, record):
+    """What the details page needs to open this title (1.28.0): movie=<id> or show=<id>."""
+    item_id = record.get("movieId") if app == "radarr" else record.get("seriesId")
+    return (f"movie={item_id}" if app == "radarr" else f"show={item_id}") if item_id else ""
+
+
 def poster_of(app, record, thumbnails):
     """Query for the dashboard's /api/poster (the movie's or show's poster), or '' when thumbnails are off."""
     item_id = record.get("movieId") if app == "radarr" else record.get("seriesId")
@@ -246,14 +252,14 @@ def new_arrivals(workers_now, days=14):
                 "percent": round(100 * (size - left) / size, 1) if size else 0,
                 "download_eta": iso_time(record.get("estimatedCompletionTime")) if record.get("estimatedCompletionTime") else None,
                 "added": iso_time(record.get("added")), "detail": " ".join(messages[:2]),
-                "client": record.get("downloadClient", ""), "file": None, "poster": poster_of(app, record, thumbnails)})
+                "client": record.get("downloadClient", ""), "file": None, "poster": poster_of(app, record, thumbnails), "details": details_of(app, record)})
         for record in imports:
             data = record.get("data") or {}
             host_path = core.to_host(data.get("importedPath") or "", path_map)
             item = {"title": title_of(app, record), "quality": quality_of(record), "res": resolution_class(quality_of(record)),
                     "added": iso_time(record.get("date")), "file": host_path, "name": os.path.basename(host_path),
                     "copied_from": core.to_host(data.get("droppedPath") or "", path_map),
-                    "detail": "", "size": None, "poster": poster_of(app, record, thumbnails)}
+                    "detail": "", "size": None, "poster": poster_of(app, record, thumbnails), "details": details_of(app, record)}
             try:
                 item["size"] = os.path.getsize(host_path)
                 item["mtime"] = os.path.getmtime(host_path)

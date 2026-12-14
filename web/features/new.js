@@ -46,7 +46,7 @@ function renderNew() {
       ? (item.size ? `${item.percent}% of ${gb(item.size)}` : "Size not known yet") + `${item.download_eta ? " · done " + clockTime(item.download_eta) : ""}<div class="nw-bar"><span style="width:${item.percent}%"></span></div>${item.detail ? `<small>${esc(item.detail)}</small>` : ""}`
       : `${gb(item.size)}${item.file ? `<small title="${esc(item.file)}">${esc(item.file.split("/").slice(-3, -1).filter(f => !/^(season|specials)/i.test(f)).pop() || "")}</small>` : ""}`;
     return `<section class="card nw-row">
-      <div class="with-thumb">${thumb(item.poster, "mid")}<div><div class="nw-title">${esc(item.title)}</div>
+      <div class="with-thumb"${item.details ? ` data-details="${esc(item.details)}"` : ""}>${thumb(item.poster, "mid")}<div><div class="nw-title">${esc(item.title)}</div>
         <small>${item.quality ? `<span class="tag">${esc(item.quality)}</span>` : ""}Added ${clockTime(item.added)} (${fromNow(item.added)})</small></div></div>
       <div><span class="pill ${item.state}">${NEW_LABEL[item.state] || esc(item.state)}</span><div style="margin-top:6px">${second}</div></div>
       <div>${newEncoderCell(item)}</div></section>`;

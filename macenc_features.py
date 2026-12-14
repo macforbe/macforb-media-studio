@@ -42,6 +42,7 @@ class Feature:
         fields: [{"key", "label", "type": one of FIELD_TYPES, "help", "min", "max", "options", "placeholder"}].
         validate(section, cfg): extra checks after the fields are saved; raise ValueError("plain English") to refuse.
         tab: {"label": "New", "after": "dash"} (after: the id of the tab it goes behind).
+             {"hidden": True}: a page with no tab button, opened by the feature's own JS (showTab("<name>")).
         jobs: [{"name": "...", "every": seconds, "run": function}]. toggle(turn_on) → message."""
         if not NAME.match(name):
             raise ValueError(f"feature name {name!r}: lowercase letters, numbers and _ only")
