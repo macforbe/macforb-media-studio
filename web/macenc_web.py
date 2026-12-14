@@ -22,6 +22,7 @@ import macenc_core as core  # noqa: E402
 import macenc_power as power  # noqa: E402
 import macenc_ai as ai  # noqa: E402
 import macenc_library as library  # noqa: E402
+import macenc_new as new_arrivals  # noqa: E402
 import macenc_requirements as requirements  # noqa: E402
 import macenc_security as security  # noqa: E402
 import macenc_guard as guard  # noqa: E402
@@ -302,6 +303,26 @@ def systemctl(*args):
     return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True).stdout.strip()
 
 
+POSTER_CACHE = {}           # file path -> (time looked up, poster address query or "")
+
+
+def poster_query(path):
+    """'id=12' (Radarr) or 'tv=1&id=34' (Sonarr) for /api/poster, or '' when the file isn't in either, Radarr/Sonarr
+    isn't set up, or thumbnails are off (Settings → Library). Looked up once an hour per file."""
+    if not path or not core.load_config().get("library", {}).get("thumbnails", True):
+        return ""
+    cached_at, query = POSTER_CACHE.get(path, (0, ""))
+    if time.time() - cached_at < 3600:
+        return query
+    try:
+        app, item = arr_extras.find_item(path)
+        query = (f"tv=1&id={item['id']}" if app == "sonarr" else f"id={item['id']}") if item else ""
+    except Exception:
+        query = ""
+    POSTER_CACHE[path] = (time.time(), query)
+    return query
+
+
 class Encoder:
     """Reads the encoder's state; changes things through `mediaenc` and macenc_core."""
 
@@ -386,6 +407,7 @@ class Encoder:
                "phase": (worker_state / "phase").read_text().strip() if (worker_state / "phase").exists() else "encode"}
         if current["phase"] not in ("upload", "download", "check"):
             current.update(self.progress(worker_state / "progress", source, float(duration)))
+        current["poster"] = poster_query(source)
         info["current"] = current
         return info
 
@@ -453,7 +475,7 @@ class Encoder:
             if time.time() - self.status_cache["at"] > 2:
                 cfg = core.load_config()
                 self.status_cache = {"at": time.time(), "data": {
-                    "workers": [self.worker(worker) for worker in worker_map()], "queue": core.queue_items(),
+                    "workers": [self.worker(worker) for worker in worker_map()], "queue": [dict(item, poster=poster_query(item["file"])) for item in core.queue_items()],
                     "summary": self.summary(), "system": STATS.snapshot(), "log": self.log_tail(),
                     "backlog_count": len(self.backlog()), "rescan": self.rescan,
                     "backlog_order": cfg["queue"]["backlog_order"], "now": time.time(), "version": core.VERSION}}
@@ -1467,6 +1489,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, dict(ENCODER.history(), audio_survey=ENCODER.audio_survey))
         if path == "/api/arr/x265":
             return self.send(200, {"profiles": arr_extras.x265_status()})
+        if path == "/api/new":                # New tab: what Radarr/Sonarr brought in lately, and when it gets encoded
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            days = query.get("days", ["14"])[0]
+            try:
+                return self.send(200, new_arrivals.new_arrivals(ENCODER.status()["workers"], int(days) if days.isdigit() else 14))
+            except Exception as error:
+                return self.send(200, {"movies": [], "tv": [], "errors": [f"Couldn't read the new arrivals: {error}"]})
         if path == "/api/movies":
             try:
                 return self.send(200, {"items": library.movies()})

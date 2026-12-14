@@ -65,6 +65,9 @@ GPU and copied back. Use wired networking.
    a Custom Script connection (instructions at the top of `arr-hook.sh`). If their paths differ from
    this PC's, list them in `pathmap.conf`. Without the hook the hourly scan finds new files anyway.
 
+The **New** tab shows what Radarr (Movies) and Sonarr (TV Shows) brought in lately: still downloading,
+waiting, encoding, encoded or skipped, with about when each file reaches a GPU and how long it should take.
+
 ## Plex
 *Settings → Plex → Sign in with Plex* opens plex.tv; after you sign in, macenc gets its own token
 (revocable in Plex under *Authorized Devices*). *Find my servers* then lists your servers' addresses.

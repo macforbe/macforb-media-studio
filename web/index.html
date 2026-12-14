@@ -136,6 +136,19 @@
      instead of making the whole page wider than the screen) */
   main > *, .group > *, .grid > * { min-width: 0; }
   #sysCards .card h2 { overflow-wrap: anywhere; }   /* "Free on /a/long/folder/name" may break anywhere */
+  /* New tab (1.24.0): what Radarr/Sonarr brought in lately */
+  .nw-sub button { padding: 6px 14px; } .nw-sub button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  /* small posters (1.24.0): New tab, Encoding now, queue; hidden when the image doesn't load */
+  .thumb { width: 40px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; background: var(--panel2); flex: none; }
+  .thumb.mid { width: 56px; } .with-thumb { display: flex; gap: 10px; align-items: flex-start; min-width: 0; } .with-thumb > div { min-width: 0; flex: 1; }
+  .nw-list { display: grid; gap: 8px; margin-top: 12px; }
+  .nw-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.6fr); gap: 12px; align-items: start; }
+  .nw-row .nw-title { font-weight: 600; overflow-wrap: anywhere; } .nw-row small { color: var(--muted); display: block; margin-top: 2px; }
+  .nw-bar { height: 6px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 6px; }
+  .nw-bar span { display: block; height: 100%; background: var(--accent); }
+  .pill.downloading, .pill.importing { background: #1b2a44; color: var(--accent); } .pill.waiting { background: #3d3119; color: var(--warn); }
+  .pill.encoding, .pill.done { background: #183a2a; color: var(--good); } .pill.gone, .pill.not_queued { background: #3a1d1c; color: var(--bad); }
+  @media (max-width: 700px) { .nw-row { grid-template-columns: 1fr; gap: 4px; } }
   .mvbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .mvbar input[type=text] { width: 260px; } .mvbar select { width: auto; }
   .mvgrid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(var(--mvw, 420px), 100%), 1fr)); }
@@ -217,7 +230,7 @@
 <div id="app" class="hidden">
   <header>
     <div class="brand"><img src="/brand/icon.svg" alt="" class="appicon"><h1>macenc</h1><span class="sub">GPU re-encoder <span id="ver"></span></span></div>
-    <nav class="tabs"><button id="tabDash" class="on">Dashboard</button><button id="tabMov">Movies</button><button id="tabTv">TV Shows</button><button id="tabSet">Settings</button><button id="tabAi">Ask AI</button><button id="tabReq">Requirements</button><button id="tabWiz">Setup</button><button id="tabAbout">About</button></nav>
+    <nav class="tabs"><button id="tabDash" class="on">Dashboard</button><button id="tabNew">New</button><button id="tabMov">Movies</button><button id="tabTv">TV Shows</button><button id="tabSet">Settings</button><button id="tabAi">Ask AI</button><button id="tabReq">Requirements</button><button id="tabWiz">Setup</button><button id="tabAbout">About</button></nav>
     <div class="right"><span id="updated" class="muted small"></span><button id="logout">Log out</button></div>
   </header>
   <main id="dash">
@@ -693,6 +706,23 @@
   </main>
 
   <!-- movies -->
+  <main id="newTab" class="hidden">
+    <section class="card mvbar">
+      <span class="nw-sub"><button id="newMov" class="on">Movies</button> <button id="newTv">TV Shows</button></span>
+      <select id="newDays" title="How far back to look">
+        <option value="3">Last 3 days</option><option value="7">Last 7 days</option><option value="14" selected>Last 14 days</option><option value="30">Last 30 days</option>
+      </select>
+      <button id="newRefresh">Refresh</button>
+      <span id="newSum" class="muted"></span>
+    </section>
+    <section class="card" id="newHelp">
+      <p class="muted" style="margin:0">New downloads from Radarr (movies) and Sonarr (TV). When qBittorrent finishes, Radarr/Sonarr copy
+        the file into your library and tell macenc, which checks it and puts it at the front of the queue, ahead of the older backlog.
+        Start times and lengths are estimates from how fast each GPU did similar files before.</p>
+    </section>
+    <div id="newList" class="nw-list"></div>
+  </main>
+
   <main id="movTab" class="hidden">
     <section class="card mvbar">
       <input type="text" id="mvQ" placeholder="Search title, genre, studio, collection…">
@@ -1066,8 +1096,8 @@ async function refresh() {
     else if (c) {
       const phase = c.phase === "upload" ? "Copying the source to the other machine…" : c.phase === "download" ? "Copying the finished encode back…"
         : c.phase === "check" ? "Comparing a sample of the new file with the original (quality check)…" : null;
-      body = `<div class="name" style="font-weight:600">${esc(c.name)} <span class="tag">${esc(c.res)}</span></div>
-        <div class="muted small name">${esc(c.file)}</div>` +
+      body = `<div class="with-thumb">${thumb(c.poster, "mid")}<div><div class="name" style="font-weight:600">${esc(c.name)} <span class="tag">${esc(c.res)}</span></div>
+        <div class="muted small name">${esc(c.file)}</div></div></div>` +
         (phase ? `<div style="margin-top:10px">${phase}</div>` :
         `<div class="row" style="margin-top:10px"><div class="big">${c.percent ?? 0}%</div>
            <div class="muted small" style="text-align:right">speed ${c.speed ?? "–"}x · ${dur(c.eta)} left<br>started ${new Date(c.started*1000).toLocaleTimeString()}${c.size ? " · " + gb(c.size) + " written" : ""}</div></div>
@@ -1097,7 +1127,7 @@ async function refresh() {
      <div class="card"><h2>Queued</h2><div class="big">${d.queue.length}</div><div class="muted small">new downloads & picks</div></div>`;
 
   $("qCount").textContent = d.queue.length ? `(${d.queue.length})` : "";
-  $("queue").innerHTML = d.queue.map((q, i) => `<tr><td class="name">${i+1}. ${esc(q.name)}<div class="muted small">${esc(q.file)}</div></td>
+  $("queue").innerHTML = d.queue.map((q, i) => `<tr><td class="name"><div class="with-thumb">${thumb(q.poster)}<div>${i+1}. ${esc(q.name)}<div class="muted small">${esc(q.file)}</div></div></div></td>
       <td class="muted small">${esc({changed: "changed file", you: "you", scan: "scan", download: "download", retry: "retry"}[q.source] || q.source)}</td>
       <td class="num" style="white-space:nowrap">${i ? `<button data-top="${q.id}">To top</button> ` : ""}<button class="danger" data-rm="${q.id}">Remove</button></td></tr>`).join("")
     || `<tr><td colspan="3" class="muted">Empty. New downloads land here automatically.</td></tr>`;
@@ -1161,6 +1191,9 @@ function showTab(which) {
   if (which === "tv" || which === "mov") document.body.appendChild($("mvDel"));
   $("wizTab").classList.toggle("hidden", which !== "wiz"); $("tabWiz").classList.toggle("on", which === "wiz");
   if (which === "wiz") wizOpen();
+  $("newTab").classList.toggle("hidden", which !== "new"); $("tabNew").classList.toggle("on", which === "new");
+  clearInterval(newTimer);
+  if (which === "new") { loadNew(); newTimer = setInterval(() => { if (!document.hidden) loadNew(); }, 30000); }
   $("aboutTab").classList.toggle("hidden", which !== "about"); $("tabAbout").classList.toggle("on", which === "about");
   if (which === "about") loadAbout();
   $("tabDash").classList.toggle("on", which === "dash"); $("tabSet").classList.toggle("on", which === "set");
@@ -1170,6 +1203,97 @@ function showTab(which) {
 }
 $("tabAi").onclick = () => showTab("ai");
 $("tabMov").onclick = () => showTab("mov");
+$("tabNew").onclick = () => showTab("new");
+
+// ---- New tab (1.24.0) ----
+// Movies and TV shows Radarr/Sonarr brought in lately: downloading, waiting, encoding, done or skipped.
+let newData = null, newKind = "movies", newTimer = null;
+const NEW_LABEL = {downloading: "Downloading", importing: "Copying in", waiting: "Waiting to encode", encoding: "Encoding now",
+                   done: "Encoded", skipped: "Skipped", not_queued: "Not queued yet", gone: "File gone"};
+function clockTime(t) {
+  if (!t) return "–";
+  const when = new Date(t * 1000), today = new Date();
+  const time = when.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  const days = Math.round((new Date(when).setHours(0,0,0,0) - new Date(today).setHours(0,0,0,0)) / 86400000);
+  if (days === 0) return "today " + time;
+  if (days === 1) return "tomorrow " + time;
+  if (days === -1) return "yesterday " + time;
+  return when.toLocaleDateString([], {weekday: "short", day: "numeric", month: "short"}) + " " + time;
+}
+// A small poster from /api/poster (query like "id=12" or "tv=1&id=34"), or nothing
+const thumb = (query, cls = "") => query ? `<img class="thumb ${cls}" loading="lazy" alt="" src="/api/poster?${query}&s=small" onerror="this.remove()">` : "";
+// "4 min", "1h 05m"
+const shortDur = s => s == null ? "–" : s < 3600 ? Math.max(1, Math.round(s / 60)) + " min" : dur(s);
+// check.py / encode.sh reasons in plain English
+function skipReason(text) {
+  const t = String(text || "");
+  if (/^dolby vision/i.test(t)) return "Dolby Vision: macenc leaves these alone (Plex plays them as they are).";
+  if (/^saving <(\d+)%/.test(t)) return "Encoding would save less than " + t.match(/<(\d+)%/)[1] + "%, so the original was kept.";
+  if (/^already small/i.test(t)) return "Already small " + t.replace(/^already small\s*/i, "") + ": no need to encode.";
+  return t ? t[0].toUpperCase() + t.slice(1) : "";
+}
+function fromNow(t) {
+  const seconds = t - Date.now() / 1000;
+  if (Math.abs(seconds) < 90) return "now";
+  const text = Math.abs(seconds) >= 172800 ? Math.round(Math.abs(seconds) / 86400) + " days" : shortDur(Math.abs(seconds));
+  return seconds > 0 ? "in " + text : text + " ago";
+}
+function newEncoderCell(item) {
+  const gpu = item.worker ? ` on ${esc(item.worker)}` : "";
+  const takes = item.takes ? `takes about ${shortDur(item.takes)}` : "";
+  switch (item.state) {
+    case "encoding":
+      return `<b>${item.percent != null ? item.percent + "%" : "Started"}</b>${gpu}<small>${item.takes ? "about " + shortDur(item.takes) + " left" : esc(item.detail)}</small>` +
+             (item.percent != null ? `<div class="nw-bar"><span style="width:${item.percent}%"></span></div>` : "");
+    case "waiting":
+      if (!newData.running.length) return `Waiting<small>No GPU is running: start one on the Dashboard. ${takes}</small>`;
+      return item.start ? `Starts ${fromNow(item.start)} <small>${clockTime(item.start)}${gpu} · ${takes}${item.position ? " · #" + item.position + " in the queue" : ""}</small>${item.detail ? `<small>${esc(item.detail)}</small>` : ""}`
+                        : `Waiting<small>${esc(item.detail)}</small>`;
+    case "downloading": case "importing":
+      if (item.start) return `Encoder ${fromNow(item.start)}<small>about ${clockTime(item.start)} · ${takes}</small>`;
+      if (item.wait_after != null) return `About ${shortDur(item.wait_after)} after the download<small>${takes}${item.state === "downloading" ? " · no finish time from qBittorrent yet" : ""}</small>`;
+      return `After the download<small>The time shows once the size is known</small>`;
+    case "done":
+      return `${gb(item.before)} → ${gb(item.after)}<small>saved ${Math.round(100 - 100 * item.after / item.before)}%${item.finished ? " · " + clockTime(item.finished) : ""}</small>`;
+    case "skipped":
+      return `<small>${esc(skipReason(item.detail))}</small>`;
+    default:
+      return `<small>${esc(item.detail)}</small>`;
+  }
+}
+function renderNew() {
+  if (!newData) return;
+  const items = newData[newKind] || [];
+  const count = state => items.filter(i => i.state === state).length;
+  const parts = [["downloading", "downloading"], ["waiting", "waiting"], ["encoding", "encoding"], ["done", "encoded"], ["skipped", "skipped"]]
+    .map(([state, word]) => count(state) ? `${count(state)} ${word}` : "").filter(Boolean);
+  $("newSum").textContent = items.length ? parts.join(" · ") : "";
+  const errors = (newData.errors || []).map(e => `<section class="card"><b>Couldn't ask Radarr/Sonarr.</b> <span class="muted">${esc(e)}</span></section>`).join("");
+  if (!items.length) {
+    $("newList").innerHTML = errors + `<section class="card muted">Nothing new from ${newKind === "movies" ? "Radarr" : "Sonarr"} in the last ${newData.days} days.
+      ${newKind === "movies" ? "Radarr" : "Sonarr"} is optional: set it up in Settings → Integrations, or add files with “Add files”.</section>`;
+    return;
+  }
+  $("newList").innerHTML = errors + items.map(item => {
+    const downloading = item.state === "downloading" || item.state === "importing";
+    const second = downloading
+      ? (item.size ? `${item.percent}% of ${gb(item.size)}` : "Size not known yet") + `${item.download_eta ? " · done " + clockTime(item.download_eta) : ""}<div class="nw-bar"><span style="width:${item.percent}%"></span></div>${item.detail ? `<small>${esc(item.detail)}</small>` : ""}`
+      : `${gb(item.size)}${item.file ? `<small title="${esc(item.file)}">${esc(item.file.split("/").slice(-3, -1).filter(f => !/^(season|specials)/i.test(f)).pop() || "")}</small>` : ""}`;
+    return `<section class="card nw-row">
+      <div class="with-thumb">${thumb(item.poster, "mid")}<div><div class="nw-title">${esc(item.title)}</div>
+        <small>${item.quality ? `<span class="tag">${esc(item.quality)}</span>` : ""}Added ${clockTime(item.added)} (${fromNow(item.added)})</small></div></div>
+      <div><span class="pill ${item.state}">${NEW_LABEL[item.state] || esc(item.state)}</span><div style="margin-top:6px">${second}</div></div>
+      <div>${newEncoderCell(item)}</div></section>`;
+  }).join("");
+}
+async function loadNew() {
+  try { newData = await api("/api/new?days=" + $("newDays").value); } catch (e) { return toast(e.message); }
+  renderNew();
+}
+$("newMov").onclick = () => { newKind = "movies"; $("newMov").classList.add("on"); $("newTv").classList.remove("on"); renderNew(); };
+$("newTv").onclick = () => { newKind = "tv"; $("newTv").classList.add("on"); $("newMov").classList.remove("on"); renderNew(); };
+$("newDays").onchange = loadNew;
+$("newRefresh").onclick = loadNew;
 $("tabTv").onclick = () => showTab("tv");
 $("tabReq").onclick = () => showTab("req");
 $("tabWiz").onclick = () => showTab("wiz");

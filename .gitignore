@@ -49,3 +49,4 @@
 !/web/brand/icon-512.png
 !/systemd/media-encode-scan.service.in
 !/systemd/media-encode-scan.timer.in
+!/macenc_new.py
