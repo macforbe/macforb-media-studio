@@ -2,6 +2,9 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.31.0 – 2026-12-14
+- **App menu under the icon.** Click the macenc icon (top left) for Settings, Requirements, Setup, About and Log out. The tab bar keeps the everyday pages (Dashboard, New, Movies, TV Shows, Ask AI), so it fits on one line down to 860 px. The menu closes on a choice, a click elsewhere or Esc, and works with the arrow keys; the icon stays highlighted while one of its pages is open.
+
 ## 1.30.1 – 2026-12-14
 - Fixed: **both GPUs stopped with "Backlog done" while 681 files were waiting.** A claim file in state/claims was empty (its worker stopped between creating it and writing the file name into it, 2026-12-13 17:34). It blocked the first backlog file, and because a lost claim ends the search for that round, the GPUs never got past it. Empty claims older than 2 minutes are now cleared (and logged) when a GPU looks for its next file.
 
