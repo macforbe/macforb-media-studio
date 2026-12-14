@@ -2,6 +2,13 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.27.0 – 2026-12-13
+- New look, "think Apple TV": near-black background with a soft glow, frosted-glass cards, capsule buttons (the main one white, like a focused Apple TV button), a tab bar in a frosted capsule with the open tab in white, big bold section titles, thin white progress bars, status pills with a live dot. Applies to every tab.
+- Dashboard → Encoding now: each GPU gets a big banner with the title's fan art from Radarr/Sonarr behind it (slowly moving), the poster, a clean title ("Solo Leveling", "S02E05 · …"), resolution and codec badges, progress and the buttons. A GPU that isn't encoding shows its state (Offline, All caught up, Stopped).
+- Dashboard → Files: the queue ("Up next") and "Recently finished" are now poster shelves you scroll sideways; queue posters show their place, finished ones the space saved (−79%). To top / Remove appear when you point at a poster (always on phones). Titles without a poster get a dark tile with the name.
+- The page only redraws what changed on its 3-second refresh, so posters don't blink.
+- `/api/poster?…&art=fanart` gives the wide fan art (1280 px JPEG, cached in cache/posters); "Recently finished" items carry their poster.
+
 ## 1.26.0 – 2026-12-13
 - New: **`mediaenc doctor`** checks everything in a few seconds and prints ✓ / ! / ✗ with a fix for each problem: the dashboard and GPU worker services (and a worker stuck with no progress for 15 minutes), the GPUs (on this PC and over SSH) and their temperatures, free space in the temp, data and watch folders, the last hourly scan and whether the queue moves, Radarr/Sonarr/Plex (if set up), errors in encode.log in the last 24 hours, broken feature files and missing software. `--json` for scripts; exit code 0/1/2 = ok/warn/fail.
 - New: **`/api/health`** (feature `health`) for Uptime Kuma, Home Assistant or a Docker health check, built on the same checks. Without a login it only answers `{"status": "ok|warn|fail", "version"}` (HTTP 503 on fail), since the dashboard may be public; logged in, or with the health token from Settings → General (`?token=…` or header `X-Macenc-Health-Token`), it lists every check and its fix. Checked at most once a minute.

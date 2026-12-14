@@ -456,7 +456,8 @@ class Encoder:
     def summary():
         done, skipped = core.read_done(), core.read_skipped()
         total = sum(1 for _ in core.CANDIDATES.open()) if core.CANDIDATES.exists() else 0
-        recent = [{"name": os.path.basename(path), "before": old_size, "after": new_size} for path, (old_size, new_size) in list(done.items())[-15:][::-1]]
+        recent = [{"name": os.path.basename(path), "before": old_size, "after": new_size, "poster": poster_query(path)}
+                  for path, (old_size, new_size) in list(done.items())[-15:][::-1]]
         return {"done": len(done), "skipped": len(skipped), "total": total,
                 "before": sum(old_size for old_size, _ in done.values()), "after": sum(new_size for _, new_size in done.values()), "recent": recent}
 
@@ -1493,12 +1494,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, {"items": [], "error": str(e)})
         if path == "/api/poster":
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            app = "sonarr" if query.get("tv", [""])[0] == "1" else "radarr"
+            wide = query.get("art", [""])[0] == "fanart"      # wide background picture (1.27.0)
             try:
-                png = library.poster(int(query.get("id", ["0"])[0]), query.get("s", ["medium"])[0],
-                                     app="sonarr" if query.get("tv", [""])[0] == "1" else "radarr")
+                if wide:
+                    image = library.backdrop(int(query.get("id", ["0"])[0]), app=app)
+                else:
+                    image = library.poster(int(query.get("id", ["0"])[0]), query.get("s", ["medium"])[0], app=app)
             except (library.LibraryError, ValueError, OSError, subprocess.SubprocessError):
                 return self.send(404, b"", "image/png")
-            return self.send(200, png, "image/png", headers=[("Cache-Control", "private, max-age=604800")])
+            return self.send(200, image, "image/jpeg" if wide else "image/png",
+                             headers=[("Cache-Control", "private, max-age=604800")])
         if path == "/api/settings":
             return self.send(200, public_settings())
         if path == "/api/about":

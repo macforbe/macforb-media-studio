@@ -161,6 +161,37 @@ def poster(movie_id, size="medium", cfg=None, app="radarr"):
     return result.stdout
 
 
+def backdrop(item_id, app="radarr", cfg=None):
+    """JPEG bytes of a movie's or series' wide fan art (1280 px), for the dashboard's "Encoding now" banner (1.27.0).
+    Cached on disk next to the posters."""
+    cfg = cfg or core.load_config()
+    item_id = int(item_id)
+    jpg_file = POSTERS / f"{'tv-' if app == 'sonarr' else ''}{item_id}-fanart.jpg"
+    if jpg_file.exists() and jpg_file.stat().st_size > 0:
+        return jpg_file.read_bytes()
+    image = None
+    for name in ("fanart.jpg", "fanart-360.jpg"):
+        try:
+            image = _request(cfg, "GET", f"/api/v3/mediacover/{item_id}/{name}", raw=True, timeout=20, app=app)
+            if image[:3] == b"\xff\xd8\xff" or image[:8] == b"\x89PNG\r\n\x1a\n":
+                break
+            image = None
+        except LibraryError:
+            continue
+    if not image:
+        raise LibraryError("No fan art.")
+    POSTERS.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "image2pipe", "-i", "pipe:0",
+                             "-vf", "scale='min(1280,iw)':-2:flags=lanczos", "-frames:v", "1", "-q:v", "4",
+                             "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"], input=image, capture_output=True, timeout=30)
+    if result.returncode or not result.stdout:
+        raise LibraryError("Couldn't make the fan art.")
+    temp_file = jpg_file.with_suffix(".tmp")
+    temp_file.write_bytes(result.stdout)
+    temp_file.replace(jpg_file)
+    return result.stdout
+
+
 def clear_posters():
     shutil.rmtree(POSTERS, ignore_errors=True)
 
