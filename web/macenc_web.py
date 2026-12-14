@@ -44,8 +44,8 @@ def read_text_or_empty(path):
 # The app icon and logo in web/brand/, with the content type each is sent as
 BRAND_FILES = {"icon.svg": "image/svg+xml", "favicon.svg": "image/svg+xml", "logo.svg": "image/svg+xml",
                "logo-on-light.svg": "image/svg+xml", "icon-180.png": "image/png", "icon-512.png": "image/png"}
-STATE = APP / "state"
-AUTH_FILE = WEB / "auth.json"
+STATE = core.STATE                      # in the data folder (core.DATA)
+AUTH_FILE = core.AUTH_FILE              # data folder: web/auth.json
 MEDIAENC = str(APP / "mediaenc")
 SESSION_HOURS = 24 * 7
 def worker_map():
@@ -87,6 +87,7 @@ class Accounts:
 
     def _write(self, data):
         """Save auth.json (password hash, 2FA secret): private (600) from the moment it is created."""
+        AUTH_FILE.parent.mkdir(parents=True, exist_ok=True)
         temp_path = AUTH_FILE.with_name(f".auth.{os.getpid()}.{time.monotonic_ns()}.tmp")
         file_handle = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(file_handle, "w") as temp_file:
@@ -224,7 +225,7 @@ class SystemStats:
     @staticmethod
     def disks():
         drives, seen = [], set()
-        for path in [core.load_config()["paths"]["temp"], str(APP)] + core.watch_folders():
+        for path in [core.load_config()["paths"]["temp"], str(core.DATA)] + core.watch_folders():
             try:
                 usage = os.statvfs(path)
             except OSError:
@@ -454,7 +455,7 @@ class Encoder:
     @staticmethod
     def summary():
         done, skipped = core.read_done(), core.read_skipped()
-        total = sum(1 for _ in (APP / "candidates.tsv").open())
+        total = sum(1 for _ in core.CANDIDATES.open()) if core.CANDIDATES.exists() else 0
         recent = [{"name": os.path.basename(path), "before": old_size, "after": new_size} for path, (old_size, new_size) in list(done.items())[-15:][::-1]]
         return {"done": len(done), "skipped": len(skipped), "total": total,
                 "before": sum(old_size for old_size, _ in done.values()), "after": sum(new_size for _, new_size in done.values()), "recent": recent}
@@ -462,7 +463,7 @@ class Encoder:
     @staticmethod
     def log_tail(lines=40):
         try:
-            with open(APP / "encode.log", "rb") as f:
+            with open(core.LOG, "rb") as f:
                 f.seek(0, 2)
                 f.seek(max(0, f.tell() - 16000))
                 return f.read().decode(errors="replace").splitlines()[-lines:]
@@ -622,7 +623,7 @@ def public_settings():
     account = ACCOUNTS.data()
     cfg["account"] = {"username": ACCOUNTS.username(), "twofa": bool(account.get("totp_secret")),
                       "recovery_left": len(account.get("recovery", []))}
-    cfg["security_logs"] = {"access": str(security.ACCESS_LOG), "auth": str(security.AUTH_LOG), "app": str(APP)}
+    cfg["security_logs"] = {"access": str(security.ACCESS_LOG), "auth": str(security.AUTH_LOG), "app": str(APP), "data": str(core.DATA)}
     cfg["version"] = core.VERSION
     with core.db() as con:
         cfg["status"] = {"last_scan": core.meta_get(con, "last_scan"),
@@ -780,7 +781,7 @@ def update_settings(new):
                 if not typed_folder.startswith("/") or not os.path.isdir(typed_folder):
                     raise ValueError(f"Folder not found: {typed_folder}")
                 real_folder = os.path.realpath(typed_folder)     # follow symlinks before checking
-                if real_folder in (str(APP), "/") or real_folder.startswith(str(APP) + "/"):
+                if real_folder in (str(APP), str(core.DATA), "/") or real_folder.startswith((str(APP) + "/", str(core.DATA) + "/")):
                     raise ValueError(f"Not allowed as a watch folder: {typed_folder}")
                 if real_folder not in folders:
                     folders.append(real_folder)
@@ -834,7 +835,7 @@ def update_settings(new):
         if cfg["mail"]["enabled"] and not (cfg["mail"]["host"] and cfg["mail"]["to"]):
             raise ValueError("To turn on the daily email, fill in the mail server and the 'send to' address.")
     if "paths" in new:
-        temp_folder = os.path.realpath((new["paths"].get("temp") or "").strip() or str(APP / "tmp"))
+        temp_folder = os.path.realpath((new["paths"].get("temp") or "").strip() or str(core.DATA / "tmp"))
         if not os.path.isdir(temp_folder):
             raise ValueError(f"Folder not found: {temp_folder}")
         if not os.access(temp_folder, os.W_OK):
@@ -1006,8 +1007,8 @@ def update_settings(new):
         folder = os.path.realpath((posted_backup.get("folder") or "").strip() or "/")
         if not os.path.isdir(os.path.dirname(folder)) or folder == "/":
             raise ValueError(f"Backup folder: {folder} isn't inside a folder that exists.")
-        inside_macenc = folder == str(APP) or folder.startswith(str(APP) + "/")
-        if inside_macenc and folder != str(APP / "backups"):      # the default "backups" folder is the one exception
+        inside_macenc = folder in (str(APP), str(core.DATA)) or folder.startswith((str(APP) + "/", str(core.DATA) + "/"))
+        if inside_macenc and folder != str(core.DATA / "backups"):      # the default "backups" folder is the one exception
             raise ValueError("Backup folder: pick a folder outside macenc (ideally on another drive).")
         backup_time = (posted_backup.get("time") or "03:30").strip()
         if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", backup_time):
@@ -1206,7 +1207,7 @@ def log_events(since):
     done, problems, current = [], [], {}
     line_pattern = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[(\w+)\] (.*)$")
     try:
-        lines = (APP / "encode.log").read_text(errors="replace").splitlines()[-20000:]
+        lines = core.LOG.read_text(errors="replace").splitlines()[-20000:]
     except OSError:
         lines = []
     for line in lines:
@@ -1259,23 +1260,8 @@ def build_report_email():
 
 
 def send_mail(subject, body, cfg=None):
-    mail = (cfg or core.load_config())["mail"]
-    if not mail["host"] or not mail["to"]:
-        raise ValueError("Fill in the mail server and the 'send to' address first.")
-    message = EmailMessage()
-    message["Subject"], message["From"], message["To"] = subject, mail["from"] or mail["username"] or mail["to"], mail["to"]
-    message.set_content(body)
-    tls_context = ssl.create_default_context()
-    if mail["security"] == "ssl":
-        smtp = smtplib.SMTP_SSL(mail["host"], mail["port"] or 465, timeout=30, context=tls_context)
-    else:
-        smtp = smtplib.SMTP(mail["host"], mail["port"] or 587, timeout=30)
-        if mail["security"] == "starttls":
-            smtp.starttls(context=tls_context)
-    with smtp:
-        if mail["username"]:
-            smtp.login(mail["username"], mail["password"])
-        smtp.send_message(message)
+    """Kept here for the old callers; the code is macenc_core.send_mail (features use it too)."""
+    return core.send_mail(subject, body, cfg)
 
 
 def popularity_scheduler():
@@ -1461,6 +1447,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, {"account": ACCOUNTS.exists(), "logged_in": ACCOUNTS.valid(self.token()),
                                    "version": core.VERSION, "owner": core.load_config()["about"]["owner"],
                                    "setup_allowed": is_home_network(self.client_address[0]) and not self.via_tunnel()})
+        public_route = features.route("PUBLIC", path)
+        if public_route:                      # a feature route anyone may call (e.g. /api/health)
+            result = public_route(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query),
+                                  ACCOUNTS.valid(self.token()), self.headers)
+            code, body = result if isinstance(result, tuple) else (200, result)
+            return self.send(code, body, headers=[("Cache-Control", "no-store")])
         if not ACCOUNTS.valid(self.token()):
             return self.send(401, {"error": "Please log in."})
         if path == "/api/status":

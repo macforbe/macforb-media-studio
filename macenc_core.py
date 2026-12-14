@@ -45,15 +45,46 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.25.0"   # raise with every change; history in CHANGELOG.md
-CONFIG_FILE = APP / "config.json"
-DB_FILE = APP / "macenc.db"
-INBOX = APP / "queue"
-STATE = APP / "state"
-CANDIDATES = APP / "candidates.tsv"
-DONE = APP / "done.tsv"
-SKIPPED = APP / "skipped.tsv"
-LOG = APP / "encode.log"
+VERSION = "1.26.0"   # raise with every change; history in CHANGELOG.md
+
+
+def find_data_folder():
+    """Where the settings and data live (1.26.0): config.json, macenc.db, the .tsv lists, encode.log, logs/,
+    cache/, state/, queue/, tmp/, keys/, web/auth.json, backups/. The program folder (APP) only holds code.
+      1. MACENC_DATA, if set (tests, Docker)
+      2. the folder named in <program folder>/data-folder (written by install.sh and `mediaenc move-data`)
+      3. the program folder itself, if it already holds config.json or macenc.db (installs before 1.26.0)
+      4. ~/.local/share/macenc (new installs)
+    Shell scripts ask `macenc_core.py data-dir`, so every part uses this one answer."""
+    if os.environ.get("MACENC_DATA"):
+        return Path(os.environ["MACENC_DATA"]).expanduser().resolve()
+    pointer = APP / "data-folder"
+    try:
+        named = pointer.read_text().strip()
+        if named:
+            return Path(named).expanduser()
+    except OSError:
+        pass
+    if (APP / "config.json").exists() or (APP / "macenc.db").exists():
+        return APP
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "macenc"
+
+
+DATA = find_data_folder()
+CONFIG_FILE = DATA / "config.json"
+DB_FILE = DATA / "macenc.db"
+INBOX = DATA / "queue"
+STATE = DATA / "state"
+CANDIDATES = DATA / "candidates.tsv"
+DONE = DATA / "done.tsv"
+SKIPPED = DATA / "skipped.tsv"
+LOG = DATA / "encode.log"
+AUTH_FILE = DATA / "web" / "auth.json"
+CACHE = DATA / "cache"
+# What `mediaenc move-data` copies (files and folders inside DATA)
+DATA_ITEMS = ["config.json", "macenc.db", "candidates.tsv", "done.tsv", "skipped.tsv", "originals.tsv", "encoded-details.tsv",
+              "library-encodings.tsv", "audio.csv", "report.txt", "encode.log", "pathmap.conf", "workers.conf",
+              "logs", "cache", "state", "queue", "keys", "web/auth.json", "backups"]
 VIDEO_EXT = re.compile(r"\.(mkv|mp4|m4v|avi|ts|m2ts|mov|wmv)$", re.I)
 SETTLE_SECONDS = 120          # a file must be unchanged this long before it's picked (still importing)
 
@@ -85,7 +116,7 @@ DEFAULTS = {
         "crowdsec": {"enabled": False, "url": "http://127.0.0.1:8080", "api_key": ""},
     },
     # where this PC writes encodes before they replace the original (each worker uses a subfolder)
-    "paths": {"temp": str(APP / "tmp")},
+    "paths": {"temp": str(DATA / "tmp")},
     "about": {"owner": ""},              # name shown on the About page
     "setup": {"wizard_done": False},     # the Setup wizard opens by itself after the first login until it's finished
     # video quality: a preset from ENCODE_PRESETS, or "custom" (values below)
@@ -108,7 +139,7 @@ DEFAULTS = {
                       "on_low": "flag"},                    # flag (keep the encode, list it) or keep_original
     # copy the settings and database to another drive every night (macenc_backup.py)
     # (default: a "backups" folder inside the install; better on another drive, Settings → General → Backup)
-    "backup": {"enabled": True, "folder": str(APP / "backups"), "keep": 14, "time": "03:30"},
+    "backup": {"enabled": True, "folder": str(DATA / "backups"), "keep": 14, "time": "03:30"},
     # Bazarr (subtitles): asked to re-check a file's subtitles after it is replaced (arr_extras.py)
     "library": {                  # Movies page
         "thumbnails": True,
@@ -156,7 +187,7 @@ DEFAULTS = {
                    "sonarr": False, "sonarr_min_votes": 150000, "sonarr_4k_profile": "", "sonarr_1080p_profile": ""},
 }
 BACKLOG_ORDERS = ("list", "largest", "smallest", "4k_first", "1080p_first", "fullest_drive")
-APP_KEY = APP / "keys" / "id_ed25519"      # SSH key macenc uses for machines added on the website
+APP_KEY = DATA / "keys" / "id_ed25519"      # SSH key macenc uses for machines added on the website
 
 # CQ (lower = better quality, bigger) and bitrate caps (Mb/s) per resolution.
 ENCODE_PRESETS = {
@@ -301,7 +332,7 @@ def worker_env(wid):
     quote = shlex.quote
     lines = [f"KIND={'remote' if machine['type'] == 'ssh' else 'local'}", f"GPU_UUID={quote(worker.get('gpu_uuid') or '')}",
              f"GPU_LABEL={quote(worker_label(wid, cfg))}", f"MACHINE={quote(machine['name'])}", f"UNIT={quote(worker['unit'])}",
-             f"TMP_ROOT={quote(cfg['paths']['temp'].rstrip('/') or str(APP / 'tmp'))}"]
+             f"TMP_ROOT={quote(cfg['paths']['temp'].rstrip('/') or str(DATA / 'tmp'))}"]
     if machine["type"] == "ssh":
         ssh_command = ssh_cmd(machine, ["-c", "aes128-gcm@openssh.com"])
         lines += [f"RMT_TMP={quote(machine['tmp'].rstrip('/') + '/' + wid)}",
@@ -381,7 +412,7 @@ def test_machine(m):
 
 def ensure_app_key():
     if not APP_KEY.exists():
-        APP_KEY.parent.mkdir(mode=0o700, exist_ok=True)
+        APP_KEY.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "macenc@" + os.uname().nodename,
                         "-f", str(APP_KEY)], check=True, stdin=subprocess.DEVNULL)
     return APP_KEY.with_suffix(".pub").read_text().strip()
@@ -391,7 +422,7 @@ def install_key_with_password(host, port, user, password):
     """One-time: copy macenc's public key to a machine using its password. The password is only
     handed to ssh for this one login (through SSH_ASKPASS) and is never written to disk."""
     ensure_app_key()
-    helper = APP / "keys" / "askpass.sh"
+    helper = DATA / "keys" / "askpass.sh"
     if not helper.exists():
         helper.write_text('#!/bin/sh\nprintf "%s\\n" "$MACENC_SSH_PASSWORD"\n')
         helper.chmod(0o700)
@@ -410,6 +441,7 @@ def save_config(cfg):
     """Write config.json safely: to a private temp file first, then swap it in.
     The file holds passwords and API keys, so it is created readable by you only (600),
     and every save gets its own temp name so two saves at once can't mix."""
+    DATA.mkdir(parents=True, exist_ok=True)
     temp_path = CONFIG_FILE.with_name(f".config.{os.getpid()}.{time.monotonic_ns()}.tmp")
     file_handle = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
@@ -444,6 +476,7 @@ class Database(sqlite3.Connection):
 
 
 def db():
+    DATA.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(DB_FILE, timeout=30, factory=Database)
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript("""
@@ -476,7 +509,7 @@ def meta_set(con, key, value):
 def pathmap():
     pairs = []
     try:
-        for line in (APP / "pathmap.conf").read_text().splitlines():
+        for line in (DATA / "pathmap.conf").read_text().splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 container_path, host_path = (x.strip().rstrip("/") for x in line.split("=", 1))
                 pairs.append((container_path, host_path))
@@ -817,7 +850,7 @@ def seed_file_cache(con):
         return
     backlog_paths = {c["path"] for c in read_candidates()}
     try:
-        lines = (APP / "library-encodings.tsv").read_text(errors="replace").splitlines()[1:]
+        lines = (DATA / "library-encodings.tsv").read_text(errors="replace").splitlines()[1:]
     except FileNotFoundError:
         lines = []
     for line in lines:
@@ -902,7 +935,7 @@ def cleanup_missing(con, cfg, found, cands, done, summary):
 
 
 def log_line(msg):
-    with open(APP / "encode.log", "a") as f:
+    with open(LOG, "a") as f:
         f.write(time.strftime("%Y-%m-%d %H:%M:%S") + f" [scan] {msg}\n")
 
 
@@ -1131,10 +1164,35 @@ def plex_analyze_due():
     return messages
 
 
+def send_mail(subject, body, cfg=None):
+    """Send one email with the daily-mail settings (Settings → Notifications). Raises on failure."""
+    import smtplib, ssl
+    from email.message import EmailMessage
+    mail = (cfg or core.load_config())["mail"]
+    if not mail["host"] or not mail["to"]:
+        raise ValueError("Fill in the mail server and the 'send to' address first.")
+    message = EmailMessage()
+    message["Subject"], message["From"], message["To"] = subject, mail["from"] or mail["username"] or mail["to"], mail["to"]
+    message.set_content(body)
+    tls_context = ssl.create_default_context()
+    if mail["security"] == "ssl":
+        smtp = smtplib.SMTP_SSL(mail["host"], mail["port"] or 465, timeout=30, context=tls_context)
+    else:
+        smtp = smtplib.SMTP(mail["host"], mail["port"] or 587, timeout=30)
+        if mail["security"] == "starttls":
+            smtp.starttls(context=tls_context)
+    with smtp:
+        if mail["username"]:
+            smtp.login(mail["username"], mail["password"])
+        smtp.send_message(message)
+
+
 # ------------------------------------------------------------------ cli ---
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
-    if cmd == "pick":
+    if cmd == "data-dir":                 # for the shell scripts: where settings and data live
+        print(DATA)
+    elif cmd == "pick":
         print(pick(argv[2], argv[3] if len(argv) > 3 else None, audio_ok="audio" in argv[4:]))
     elif cmd == "add":
         source, paths = argv[2], argv[3:]

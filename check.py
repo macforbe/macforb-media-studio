@@ -33,7 +33,7 @@ def radarr_files():
     Radarr renames files to "Title (Year).mkv", which hides the release words, so we ask it.
     Kept in cache/radarr-files.json for 10 minutes so a full rescan asks Radarr only once."""
     import macenc_core, arr_notify
-    cache_file = macenc_core.APP / "cache" / "radarr-files.json"
+    cache_file = macenc_core.CACHE / "radarr-files.json"
     try:
         if time.time() - cache_file.stat().st_mtime < RADARR_CACHE_SECONDS:
             return json.loads(cache_file.read_text())

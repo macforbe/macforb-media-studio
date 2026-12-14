@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import macenc_core as core  # noqa: E402
 import arr_notify  # noqa: E402
 
-CACHE = core.APP / "cache"
+CACHE = core.CACHE
 LIBRARY_CACHE_SECONDS = 3600      # genres and folders hardly change: ask Radarr/Sonarr once an hour
 QUEUE_CACHE_SECONDS = 60          # Sonarr's download queue changes quickly
 ANIMATION_FOLDERS = {"anime", "animation", "animated", "cartoons"}

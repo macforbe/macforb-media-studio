@@ -7,6 +7,8 @@ which says what it adds; macenc connects each part by itself:
   settings + defaults + fields   its own section in config.json, and a card on the Settings page drawn
                                  from `fields` (saved and checked by type: no Settings code to write)
   get / post                     web routes, {"/api/<name>/...": function}; logged-in users only
+  public_get                     web routes anyone can reach (the dashboard is public through a tunnel!):
+                                 function(query, logged_in, headers); give away nothing private there
   tab                            a dashboard tab; its page is web/features/<name>.html (+ .js, .css)
   jobs                           background jobs run by the dashboard every N seconds
   hooks                          places in macenc that call every feature (see HOOKS below)
@@ -27,6 +29,7 @@ WEB_DIR = core.APP / "web" / "features"
 HOOKS = {
     "after_encode": "after_encode(path, cfg) → list of log lines. A file was just replaced by its encode.",
     "requirements": "requirements(cfg) → list of items (macenc_requirements._item) for the Requirements page.",
+    "heat": "heat(event, worker_id, temperature, cfg): event 'paused' (GPU reached pause_at) or 'resumed'. Called by the heat guard.",
 }
 FIELD_TYPES = ("bool", "text", "url", "secret", "int", "select", "folder")
 NAME = re.compile(r"^[a-z][a-z0-9_]{1,30}$")
@@ -34,7 +37,7 @@ NAME = re.compile(r"^[a-z][a-z0-9_]{1,30}$")
 
 class Feature:
     def __init__(self, name, title, description="", settings=None, defaults=None, fields=(), settings_page="integrations",
-                 validate=None, get=None, post=None, tab=None, jobs=(), hooks=None, toggle=None):
+                 validate=None, get=None, post=None, public_get=None, tab=None, jobs=(), hooks=None, toggle=None):
         """name: short id (also the file name). settings: its section in config.json (often the same as name).
         fields: [{"key", "label", "type": one of FIELD_TYPES, "help", "min", "max", "options", "placeholder"}].
         validate(section, cfg): extra checks after the fields are saved; raise ValueError("plain English") to refuse.
@@ -52,6 +55,7 @@ class Feature:
         self.settings, self.defaults, self.fields = settings, defaults or {}, list(fields)
         self.settings_page, self.validate = settings_page, validate
         self.get, self.post, self.tab = get or {}, post or {}, tab
+        self.public_get = public_get or {}
         self.jobs, self.hooks, self.toggle = list(jobs), hooks or {}, toggle
 
     def public(self):
@@ -178,9 +182,9 @@ def run_hook(hook_name, *args):
 
 
 def route(method, path):
-    """The feature function for a web request, or None."""
+    """The feature function for a web request, or None. method: GET, POST or PUBLIC (a GET anyone may make)."""
     for feature in all_features().values():
-        table = feature.get if method == "GET" else feature.post
+        table = {"GET": feature.get, "POST": feature.post, "PUBLIC": feature.public_get}[method]
         if path in table:
             return table[path]
     return None

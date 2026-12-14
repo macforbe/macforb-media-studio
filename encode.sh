@@ -19,20 +19,21 @@
 #   - during the replace step: the step finishes first, then it exits
 set -uo pipefail
 
-HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)   # the install folder
+HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)   # the program folder
+DATA=$(python3 -I "$HERE/macenc_core.py" data-dir) || { echo "can't find the data folder" >&2; exit 1; }   # settings and data
 WORKER="${WORKER:-local}"
 WENV=$(python3 -I "$HERE/macenc_core.py" worker-env "$WORKER") || { echo "unknown worker $WORKER" >&2; exit 1; }
 eval "$WENV"   # KIND (local/remote), GPU_UUID, GPU_LABEL, MACHINE; remote: RMT_SSH, rmt_ssh, RMT_TMP
-LIST="${1:-$HERE/candidates.tsv}"
+LIST="${1:-$DATA/candidates.tsv}"
 MAX="${2:-999999}"
-STATE=$HERE/state                    # shared: claims/, pick.lock, last-scan
+STATE=$DATA/state                    # shared: claims/, pick.lock, last-scan
 WSTATE=$STATE/$WORKER                # this worker: current.tsv, progress, pending-replace, idle, stop-after
 CLAIMS=$STATE/claims
 TMP=$TMP_ROOT/$WORKER                # temp folder: Settings → Temp encode folder
-QDIR=$HERE/queue                   # inbox: one file path per line
-LOG=$HERE/encode.log
-DONE=$HERE/done.tsv                  # path, old size, new size
-SKIP=$HERE/skipped.tsv               # path, reason
+QDIR=$DATA/queue                   # inbox: one file path per line
+LOG=$DATA/encode.log
+DONE=$DATA/done.tsv                  # path, old size, new size
+SKIP=$DATA/skipped.tsv               # path, reason
 mkdir -p "$TMP" "$WSTATE" "$CLAIMS" "$QDIR"; touch "$DONE" "$SKIP"
 
 log() { echo "$(date '+%F %T') [$WORKER] $*" | tee -a "$LOG"; }
@@ -125,7 +126,7 @@ if [ "$WORKER" = local ]; then
   [ -f "$STATE/pending-replace" ] && mv "$STATE/pending-replace" "$WSTATE/"
   rm -f "$STATE/current.tsv" "$STATE/progress" "$STATE/idle" "$STATE/stop-after"
   # (only in macenc's own temp folder: a folder you chose may hold other files)
-  [ "$TMP_ROOT" = "$HERE/tmp" ] && find "$TMP_ROOT" -maxdepth 1 -type f ! -name 'DRYRUN-*' -delete
+  [ "$TMP_ROOT" = "$DATA/tmp" ] && find "$TMP_ROOT" -maxdepth 1 -type f ! -name 'DRYRUN-*' -delete
 fi
 if [ -f "$WSTATE/pending-replace" ]; then
   IFS=$'\t' read -r P_OUT P_SRC P_DEST < "$WSTATE/pending-replace"
@@ -174,6 +175,7 @@ else
   timeout 60 $AV1_TEST </dev/null >/dev/null 2>&1 && echo 1 > "$WSTATE/av1" || echo 0 > "$WSTATE/av1"
 fi
 [ "$(cat "$WSTATE/av1")" = 1 ] && log "This GPU can encode AV1."
+rm -f "$WSTATE/gpu-fault"                 # a fresh start: forget an earlier GPU fault
 log "=== Started ($GPU_LABEL) ==="
 n=0
 # ---- where the next file comes from -----------------------------------------
@@ -229,6 +231,15 @@ next_item() {  # only one worker at a time takes from the queue/backlog
 skip_file() { printf '%s\t%s\n' "$SRC" "$1" >> "$SKIP"; }
 # Connection trouble is not the file's fault: put it in the queue so a GPU picks it up again.
 retry_later() { printf '%s\n' "$SRC" > "$QDIR/retry-$(date +%s%N)"; }
+# Is the GPU itself working? (1.26.0) After ffmpeg fails, a 3-frame test encode tells a bad file apart from a
+# GPU or driver fault (like "cuInit failed: CUDA_ERROR_UNKNOWN" after the driver crashed). A GPU fault must
+# never mark files as failed: on 2026-12-13 one did that to 54 files in a minute.
+GPU_FAULTS=0
+gpu_selftest() {
+  local test="ffmpeg -hide_banner -loglevel error -f lavfi -i color=black:s=320x240:d=0.2 -frames:v 3 -c:v hevc_nvenc -f null -"
+  if [ "${RUN_KIND:-$KIND}" = remote ]; then rmt_ssh "timeout 60 ${RMT_ENV}$test" </dev/null >/dev/null 2>&1
+  else timeout 60 bash -c "$test" </dev/null >/dev/null 2>&1; fi
+}
 
 IDLE_LOGGED=0
 while true; do
@@ -347,9 +358,23 @@ while true; do
     log "Lost connection to $MACHINE – will retry this file later"; retry_later; continue
   fi
   if [ $rc -ne 0 ]; then
-    log "FAIL ffmpeg rc=$rc"; rm -f "$OUT"; [ "$RUN_KIND" = remote ] && rmt_clean
+    rm -f "$OUT"; [ "$RUN_KIND" = remote ] && rmt_clean
+    if ! gpu_selftest; then              # the GPU can't encode at all: not this file's fault
+      GPU_FAULTS=$((GPU_FAULTS + 1))
+      log "GPU ERROR (ffmpeg rc=$rc): $GPU_LABEL can't start its encoder (driver or CUDA fault?) – file put back in the queue"
+      retry_later
+      if [ "$GPU_FAULTS" -ge 3 ]; then
+        echo "The encoder wouldn't start 3 times in a row: reboot or check the NVIDIA driver (nvidia-smi), then start this GPU again." > "$WSTATE/gpu-fault"
+        cleanup_exit "GPU fault 3 times in a row: stopped so no file is wrongly marked as failed. Reboot or check the driver, then: mediaenc start $WORKER"
+      fi
+      sleep 300 & wait $!                # give the driver 5 minutes, then try again
+      [ "$STOPREQ" = 1 ] && cleanup_exit "Stopped while waiting for the GPU."
+      continue
+    fi
+    log "FAIL ffmpeg rc=$rc"
     skip_file "ffmpeg failed"; continue
   fi
+  GPU_FAULTS=0
 
   if [ "$RUN_KIND" = remote ]; then
     echo download > "$WSTATE/phase"

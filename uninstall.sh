@@ -14,4 +14,5 @@ done
 for tpl in "$APP"/systemd/*.in; do rm -f "$UNIT_DIR/$(basename "$tpl" .in)"; done
 [ "$(readlink -f "$BIN_DIR/mediaenc")" = "$APP/mediaenc" ] && rm -f "$BIN_DIR/mediaenc"
 systemctl --user daemon-reload
-echo "Removed. Data is still in $APP."
+DATA=$(python3 -I "$APP/macenc_core.py" data-dir 2>/dev/null || echo "$APP")
+echo "Removed. Your settings and data are still in $DATA (and the program in $APP)."

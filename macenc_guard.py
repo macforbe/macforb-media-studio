@@ -8,6 +8,9 @@ Two reasons to pause a worker:
   plex  Plex is transcoding a stream on the same GPU (Settings → Plex → give way); the encode
         continues when the stream ends, so the person watching gets the GPU.
 
+When a GPU is paused for heat, and when it continues, every feature's "heat" hook is called (1.26.0;
+features/alerts.py sends an email and/or a webhook message, at most once an hour per GPU).
+
 A paused encode is frozen in place (the same as `mediaenc pause`): nothing is lost, it just waits.
 The reason is kept in state/<worker>/held, so the guard only continues encodes that it paused itself,
 never one you paused on purpose.
@@ -75,6 +78,9 @@ def tick(gpu_of_worker):
         encoding = (state_folder / "current.tsv").exists() and not (state_folder / "idle").exists()
         reasons = reasons_to_hold(worker_id, gpu_of_worker.get(worker_id), held_before, cfg, plex_gpus)
         paused = is_paused(unit)
+        hot_before = "too hot" in held_before
+        hot_now = any("too hot" in reason for reason in reasons)
+        temperature = (gpu_of_worker.get(worker_id) or {}).get("temp")
         if reasons and (held_before or encoding):
             if paused and not held_before:
                 continue                               # you paused it yourself: leave it to you
@@ -82,9 +88,24 @@ def tick(gpu_of_worker):
                 subprocess.run([MEDIAENC, "pause", worker_id], capture_output=True, timeout=60)
                 messages.append(f"[{worker_id}] paused: {reasons[0]}")
             held_file.write_text("; ".join(reasons) + "\n")
+            if hot_now and not hot_before:
+                messages += heat_event("paused", worker_id, temperature, cfg)
+            elif hot_before and not hot_now:
+                messages += heat_event("resumed", worker_id, temperature, cfg)
         elif held_before and not reasons:
             if paused:
                 subprocess.run([MEDIAENC, "resume", worker_id], capture_output=True, timeout=60)
                 messages.append(f"[{worker_id}] continuing (was paused: {held_before.split(';')[0]})")
             held_file.unlink(missing_ok=True)
+            if hot_before:
+                messages += heat_event("resumed", worker_id, temperature, cfg)
     return messages
+
+
+def heat_event(event, worker_id, temperature, cfg):
+    """Tell every feature with a "heat" hook (features/alerts.py sends the mail/webhook). Returns log lines."""
+    import macenc_features
+    lines = []
+    for feature_name, result in macenc_features.run_hook("heat", event, worker_id, temperature, cfg):
+        lines += [result] if isinstance(result, str) else list(result or [])
+    return lines

@@ -100,7 +100,7 @@ mediaenc scan | rescan        # quick scan / full rescan
 mediaenc queue | done | report | log
 ```
 
-## Files (all inside this folder)
+## Files (program folder; the data files are in the data folder)
 | | |
 |---|---|
 | `config.json` | every setting (editable by hand; contains mail/Plex/API secrets, mode 600) |
@@ -110,13 +110,26 @@ mediaenc queue | done | report | log
 | `web/auth.json` | your login (hashed password) |
 | `keys/` | macenc's SSH key for other machines |
 
+## Health and alerts
+- `mediaenc doctor` checks services, GPUs and temperatures, free space, scans and queue, Radarr/Sonarr/Plex and
+  recent errors, and says how to fix each problem.
+- `/api/health` gives the same as ok / warn / fail for a monitor (Uptime Kuma, Home Assistant). Details need a
+  login or the health token (Settings → General).
+- Settings → Notifications → Alerts: an email and/or ntfy/Discord message when a GPU is paused for heat.
+
+## Where your settings and data live
+New installs keep settings and data in `~/.local/share/macenc` (or `./install.sh --data DIR`); the program folder
+only holds code. Installs from before 1.26.0 keep them in the program folder. `mediaenc doctor` prints where.
+To move them: stop the GPUs, then `mediaenc move-data /new/folder`.
+
 ## Adding features
 Each feature is one file in `features/` (and its page files in `web/features/`); macenc connects its settings,
 Settings card, routes, tab, background jobs and hooks by itself. How-to and template: `features/README.md`.
 
 ## Update / uninstall
-Replace the program files with the new version (keep `config.json`, `macenc.db`, the `.tsv` files,
-`web/auth.json`, `keys/`) and run `./install.sh` again. `./uninstall.sh` stops and removes the
+Replace the program files with the new version and run `./install.sh` again. With a separate data folder
+(new installs) nothing else is needed; keep the `data-folder` file. With data in the program folder (installs
+before 1.26.0), keep `config.json`, `macenc.db`, the `.tsv` files, `web/auth.json` and `keys/`. `./uninstall.sh` stops and removes the
 services and leaves your data. Version history: `CHANGELOG.md` (also on the About page).
 
 ---

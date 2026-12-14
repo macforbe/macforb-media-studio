@@ -28,7 +28,7 @@ if sys_path not in sys.path:
     sys.path.insert(0, sys_path)
 import macenc_core as core  # noqa: E402
 
-LOGS = core.APP / "logs"
+LOGS = core.DATA / "logs"
 ACCESS_LOG = LOGS / "access.log"
 AUTH_LOG = LOGS / "auth.log"
 MAX_LOG = 20 * 1024 * 1024          # rotate at 20 MB, keep one old copy (.1)

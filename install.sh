@@ -4,6 +4,8 @@
 #   ./install.sh --port 8095   choose the dashboard port (default 8095)
 #   ./install.sh --check       only check the requirements
 #   ./install.sh --no-start    install but don't start anything
+#   ./install.sh --data DIR    keep settings and data in DIR (default: ~/.local/share/macenc for a new install;
+#                              an install whose program folder already holds config.json keeps using it)
 # Safe to run again after an update. Undo with ./uninstall.sh (your data is kept).
 set -euo pipefail
 APP=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
@@ -15,6 +17,7 @@ while [ $# -gt 0 ]; do
     --port) PORT="$2"; shift 2 ;;
     --check) CHECK_ONLY=1; shift ;;
     --no-start) START=0; shift ;;
+    --data) export MACENC_DATA="$2"; shift 2 ;;
     -h|--help) sed -n 2,7p "$0"; exit 0 ;;
     *) echo "unknown option: $1"; exit 1 ;;
   esac
@@ -41,11 +44,19 @@ command -v pdftotext >/dev/null || warn "pdftotext missing: optional, lets the A
 [ "$CHECK_ONLY" = 1 ] && { echo "All required pieces are there."; exit 0; }
 
 echo "Installing from $APP…"
-mkdir -p "$APP/state" "$APP/queue" "$APP/tmp" "$UNIT_DIR" "$BIN_DIR"
-mkdir -p -m 700 "$APP/keys"
-touch "$APP/done.tsv" "$APP/skipped.tsv" "$APP/candidates.tsv"
+# The settings and data folder (the same rules as macenc_core.find_data_folder). Remembered in
+# <program folder>/data-folder, so every part of macenc finds it without settings.
+if [ -n "${MACENC_DATA:-}" ]; then DATA=$(realpath -m -- "$MACENC_DATA")
+elif [ -s "$APP/data-folder" ]; then DATA=$(head -1 "$APP/data-folder")
+elif [ -f "$APP/config.json" ] || [ -f "$APP/macenc.db" ]; then DATA=$APP
+else DATA=${XDG_DATA_HOME:-$HOME/.local/share}/macenc; fi
+[ "$DATA" = "$APP" ] || printf '%s\n' "$DATA" > "$APP/data-folder"
+ok "settings and data: $DATA"
+mkdir -p "$DATA/state" "$DATA/queue" "$DATA/tmp" "$DATA/web" "$UNIT_DIR" "$BIN_DIR"
+mkdir -p -m 700 "$DATA/keys"
+touch "$DATA/done.tsv" "$DATA/skipped.tsv" "$DATA/candidates.tsv"
 chmod +x "$APP"/encode.sh "$APP"/mediaenc "$APP"/arr-hook.sh "$APP"/*.py "$APP"/install.sh "$APP"/uninstall.sh 2>/dev/null || true
-[ -f "$APP/pathmap.conf" ] || cat > "$APP/pathmap.conf" <<'MAP'
+[ -f "$DATA/pathmap.conf" ] || cat > "$DATA/pathmap.conf" <<'MAP'
 # Paths Radarr/Sonarr see inside their containers = the same folder on this PC.
 # Only needed if they run in Docker with different paths. Example:
 # /movies=/mnt/media/movies

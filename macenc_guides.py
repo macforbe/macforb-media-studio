@@ -16,7 +16,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import macenc_core as core  # noqa: E402
 
-APP_FOLDER = core.APP
+APP_FOLDER = core.APP            # program folder (arr-hook.sh)
+DATA_FOLDER = core.DATA          # data folder (queue/)
 
 # Docker itself, per Linux family (the distribution's own packages: nothing downloaded from elsewhere)
 DOCKER_INSTALL = {
@@ -40,7 +41,7 @@ APPS = {
     ports: ["7878:7878"]
     volumes:
       - {apps}/radarr:/config
-{movie_mounts}{download_mount}      - {macenc}/queue:/transcode-queue                 # macenc: new imports are queued here
+{movie_mounts}{download_mount}      - {macenc_data}/queue:/transcode-queue                 # macenc: new imports are queued here
       - {macenc}/arr-hook.sh:/scripts/arr-hook.sh:ro
     restart: unless-stopped
 """,
@@ -64,7 +65,7 @@ APPS = {
     ports: ["8989:8989"]
     volumes:
       - {apps}/sonarr:/config
-{tv_mounts}{download_mount}      - {macenc}/queue:/transcode-queue
+{tv_mounts}{download_mount}      - {macenc_data}/queue:/transcode-queue
       - {macenc}/arr-hook.sh:/scripts/arr-hook.sh:ro
     restart: unless-stopped
 """,
@@ -212,7 +213,7 @@ def compose(app_ids, apps_folder=None, downloads=None, cfg=None):
     watch = cfg["watch_folders"]
     puid, pgid = owner_ids()
     values = {
-        "puid": puid, "pgid": pgid, "tz": timezone(), "apps": apps_folder, "macenc": str(APP_FOLDER),
+        "puid": puid, "pgid": pgid, "tz": timezone(), "apps": apps_folder, "macenc": str(APP_FOLDER), "macenc_data": str(DATA_FOLDER),
         "movie_mounts": _mounts(watch.get("movies", [])) or "      - /path/to/movies:/path/to/movies   # your movie folder\n",
         "tv_mounts": _mounts(watch.get("tv", [])) or "      - /path/to/tv:/path/to/tv   # your TV folder\n",
         "download_mount": _mounts([downloads]) if downloads else "      - /path/to/downloads:/path/to/downloads   # your downloads folder\n",

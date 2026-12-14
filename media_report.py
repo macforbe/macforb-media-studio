@@ -30,9 +30,12 @@ import subprocess
 import sys
 import time
 
-APP_FOLDER = os.path.dirname(os.path.realpath(__file__))     # the install folder
-QUEUE_FOLDER = f"{APP_FOLDER}/queue"
-REPORT_FILE = f"{APP_FOLDER}/report.txt"
+APP_FOLDER = os.path.dirname(os.path.realpath(__file__))     # the program folder
+sys.path.insert(0, APP_FOLDER)
+import macenc_core  # noqa: E402
+DATA_FOLDER = str(macenc_core.DATA)                         # settings and data (macenc_core.find_data_folder)
+QUEUE_FOLDER = f"{DATA_FOLDER}/queue"
+REPORT_FILE = f"{DATA_FOLDER}/report.txt"
 
 def _card_names():
     """Worker id -> GPU name, from config.json (Settings → Machines & GPUs)."""
@@ -261,14 +264,14 @@ class EncodeReport:
     """Puts everything together and writes report.txt."""
 
     def __init__(self):
-        self.originals = DetailsStore(f"{APP_FOLDER}/originals.tsv")
-        self.encoded_details = DetailsStore(f"{APP_FOLDER}/encoded-details.tsv")
-        self.library_scan = LibraryScan(f"{APP_FOLDER}/library-encodings.tsv")
-        self.encode_log = EncodeLog(f"{APP_FOLDER}/encode.log")
+        self.originals = DetailsStore(f"{DATA_FOLDER}/originals.tsv")
+        self.encoded_details = DetailsStore(f"{DATA_FOLDER}/encoded-details.tsv")
+        self.library_scan = LibraryScan(f"{DATA_FOLDER}/library-encodings.tsv")
+        self.encode_log = EncodeLog(f"{DATA_FOLDER}/encode.log")
 
     def collect_encoded_files(self):
         encoded_files = []
-        for row in read_tab_separated_lines(f"{APP_FOLDER}/done.tsv"):
+        for row in read_tab_separated_lines(f"{DATA_FOLDER}/done.tsv"):
             final_path, original_size, new_size = row[:3]
             finished_at, card = self.encode_log.finished(final_path)
             original = self.find_original_details(final_path)
@@ -312,15 +315,15 @@ class EncodeReport:
 
 def save_all_waiting_originals():
     """Save details of every file still waiting in the backlog or queue."""
-    originals = DetailsStore(f"{APP_FOLDER}/originals.tsv")
+    originals = DetailsStore(f"{DATA_FOLDER}/originals.tsv")
     finished_or_skipped = {row[0] for name in ("done.tsv", "skipped.tsv")
-                           for row in read_tab_separated_lines(f"{APP_FOLDER}/{name}")}
-    waiting_paths = [row[-1] for row in read_tab_separated_lines(f"{APP_FOLDER}/candidates.tsv")]
+                           for row in read_tab_separated_lines(f"{DATA_FOLDER}/{name}")}
+    waiting_paths = [row[-1] for row in read_tab_separated_lines(f"{DATA_FOLDER}/candidates.tsv")]
     for queue_file in glob.glob(f"{QUEUE_FOLDER}/*"):          # inbox not yet moved into the database
         waiting_paths += [row[0] for row in read_tab_separated_lines(queue_file)]
     try:                                                         # the queue database
         import sqlite3
-        with sqlite3.connect(f"file:{APP_FOLDER}/macenc.db?mode=ro", uri=True, timeout=10) as con:
+        with sqlite3.connect(f"file:{DATA_FOLDER}/macenc.db?mode=ro", uri=True, timeout=10) as con:
             waiting_paths += [row[0] for row in con.execute("SELECT path FROM queue")]
     except sqlite3.Error:
         pass
@@ -340,7 +343,7 @@ if __name__ == "__main__":
         details = MediaFileDetails.read_from_file(sys.argv[2])
         print(f"Video: {details.video_summary}\nAudio: {details.audio_summary}")
     elif command == "remember":
-        DetailsStore(f"{APP_FOLDER}/originals.tsv").save(sys.argv[2])
+        DetailsStore(f"{DATA_FOLDER}/originals.tsv").save(sys.argv[2])
     elif command == "snapshot":
         save_all_waiting_originals()
     elif command == "build":

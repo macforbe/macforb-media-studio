@@ -19,7 +19,7 @@ import urllib.request
 import macenc_core as core
 
 THUMB_WIDTHS = {"small": 120, "medium": 180, "large": 260}
-POSTERS = core.APP / "cache" / "posters"
+POSTERS = core.CACHE / "posters"
 _cache = {"at": 0, "items": None, "error": None}
 _tv_cache = {"at": 0, "items": None}
 APP_NAME = {"radarr": "Radarr", "sonarr": "Sonarr"}
@@ -199,7 +199,7 @@ def delete(movie_id, exclude=True, cfg=None):
     except Exception as e:
         notes.append(f"Plex rescan failed: {e}")
     invalidate()
-    with open(core.APP / "encode.log", "a") as log_file:
+    with open(core.LOG, "a") as log_file:
         log_file.write(time.strftime("%Y-%m-%d %H:%M:%S") + f" [web] DELETED {folder} (through Radarr)\n")
     return " ".join(notes)
 
@@ -333,7 +333,7 @@ def delete_show(series_id, exclude=True, cfg=None):
     except Exception as e:
         notes.append(f"Plex rescan failed: {e}")
     invalidate_tv()
-    with open(core.APP / "encode.log", "a") as log_file:
+    with open(core.LOG, "a") as log_file:
         log_file.write(time.strftime("%Y-%m-%d %H:%M:%S") + f" [web] DELETED {folder} (through Sonarr)\n")
     return " ".join(notes)
 

@@ -39,8 +39,8 @@ def backup_now(cfg=None):
             with tarfile.open(partial, "w:gz") as archive:
                 archive.add(database_copy, arcname="macenc.db")
                 for name in FILES:
-                    if (core.APP / name).exists():
-                        archive.add(core.APP / name, arcname=name)
+                    if (core.DATA / name).exists():
+                        archive.add(core.DATA / name, arcname=name)
         finally:
             os.umask(old_mask)
     os.chmod(partial, 0o600)
