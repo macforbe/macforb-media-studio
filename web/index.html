@@ -1232,7 +1232,8 @@ function heroParts(w) {
   }
   const t = niceTitle(c.name);
   const phase = {upload: "Copying the source to the other machine…", download: "Copying the finished encode back…",
-                 check: "Comparing a sample of the new file with the original (quality check)…"}[c.phase];
+                 check: "Comparing a sample of the new file with the original (quality check)…",
+                 pictures: "Saving before/after pictures…"}[c.phase];
   const progress = phase ? `<div class="subtitle" style="margin-top:8px">${phase}</div><div class="bar"><div style="width:100%;opacity:.35"></div></div>` :
     `<div class="prog"><b>${c.percent ?? 0}%</b><span class="small">${c.speed ?? "–"}× · ${dur(c.eta)} left</span></div>
      <div class="bar"><div style="width:${c.percent || 0}%"></div></div>

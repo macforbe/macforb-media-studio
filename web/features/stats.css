@@ -1,0 +1,16 @@
+/* Stats page (features/stats.py, 1.32.0) */
+#statsTab { display: grid; gap: 22px; }
+#statsTab.hidden { display: none; }
+.button { display: inline-block; padding: 8px 16px; border-radius: 99px; background: rgba(255,255,255,.1); color: var(--text); text-decoration: none; font-weight: 600; font-size: 13.5px; }
+.button:hover { background: rgba(255,255,255,.16); }
+.st-days { display: grid; grid-template-columns: repeat(30, 1fr); gap: 4px; height: 150px; align-items: end; }
+.st-day { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.st-day span { font-size: 10px; color: var(--muted); }
+.st-bar { width: 100%; border-radius: 4px 4px 2px 2px; background: linear-gradient(180deg, #5ac8fa, var(--accent)); min-height: 0; }
+.st-table { overflow-x: auto; }
+.st-table table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.st-table th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.st-table td { padding: 8px; border-bottom: 1px solid rgba(255,255,255,.05); overflow-wrap: anywhere; }
+.st-big { display: flex; gap: 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.05); cursor: pointer; }
+.st-big .tt { font-weight: 600; margin-right: auto; } .st-big:hover .tt { color: var(--accent); }
+@media (max-width: 760px) { .st-days span { display: none; } .st-days { gap: 2px; } }

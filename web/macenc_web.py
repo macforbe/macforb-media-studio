@@ -406,7 +406,7 @@ class Encoder:
             return info
         current = {"file": source, "name": os.path.basename(source), "res": resolution, "started": float(start),
                "phase": (worker_state / "phase").read_text().strip() if (worker_state / "phase").exists() else "encode"}
-        if current["phase"] not in ("upload", "download", "check"):
+        if current["phase"] not in ("upload", "download", "check", "pictures"):
             current.update(self.progress(worker_state / "progress", source, float(duration)))
         current["poster"] = poster_query(source)
         info["current"] = current
@@ -1453,6 +1453,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             result = public_route(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query),
                                   ACCOUNTS.valid(self.token()), self.headers)
             code, body = result if isinstance(result, tuple) else (200, result)
+            if isinstance(body, features.Raw):    # not JSON: a picture, a CSV file, the app manifest
+                return self.send(code, body.body, body.content_type, headers=body.headers or [("Cache-Control", "no-store")])
             return self.send(code, body, headers=[("Cache-Control", "no-store")])
         if not ACCOUNTS.valid(self.token()):
             return self.send(401, {"error": "Please log in."})
@@ -1475,7 +1477,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         feature_route = features.route("GET", path)
         if feature_route:                     # a route of a feature in features/ (logged-in users only)
             try:
-                return self.send(200, feature_route(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)))
+                result = feature_route(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
+                if isinstance(result, features.Raw):  # not JSON: a picture, a CSV file
+                    return self.send(200, result.body, result.content_type, headers=result.headers)
+                return self.send(200, result)
             except ValueError as error:
                 return self.send(400, {"error": str(error)})
         if path == "/api/movies":
@@ -1856,6 +1861,8 @@ if __name__ == "__main__":
     threading.Thread(target=backup_scheduler, daemon=True).start()
     # features/: the live worker state for features that need it, and their background jobs
     features.provide("workers", lambda: ENCODER.status()["workers"])
+    features.provide("status", ENCODER.status)                 # the whole dashboard status (1.32.0: API access, stats)
+    features.provide("backlog", ENCODER.backlog)
     threading.Thread(target=features.run_jobs_forever, kwargs={"log": lambda text: print(text, flush=True)}, daemon=True).start()
     print(f"macenc web on http://0.0.0.0:{port}", flush=True)
     Server(("0.0.0.0", port), Handler).serve_forever()

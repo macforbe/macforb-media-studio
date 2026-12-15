@@ -32,6 +32,9 @@ HOOKS = {
     "heat": "heat(event, worker_id, temperature, cfg): event 'paused' (GPU reached pause_at) or 'resumed'. Called by the heat guard.",
     "encode_quality": "encode_quality(path, cfg) → 'quality', 'smaller' or None: a quality preset for this one file (macenc_core.quality).",
     "exclude": "exclude(path, cfg) → reason text or None: never encode this file (dropped from the backlog and the queue).",
+    "keep_original": "keep_original(source, final, new_size, cfg) → where the original was moved, or None to delete it (features/keep_originals.py). The first feature that keeps it wins.",
+    "before_replace": "before_replace(encoded, source, final, cfg) → list of log lines. The encode passed every check; the original is still in place.",
+    "hold_worker": "hold_worker(worker_id, cfg) → reason text or None: pause this GPU now (heat guard; features/gpu_schedule.py).",
     "plex_analyze_wait": "plex_analyze_wait(cfg) → reason text or None: hold macenc's Plex analyse requests for now (features/plex_schedule.py).",
 }
 FIELD_TYPES = ("bool", "text", "url", "secret", "int", "select", "folder")
@@ -183,6 +186,12 @@ def run_hook(hook_name, *args):
             except Exception as error:
                 results.append((feature.name, f"{feature.name}: {type(error).__name__}: {error}"))
     return results
+
+
+class Raw:
+    """A web answer that isn't JSON (a picture, a CSV file): return Raw(bytes, "image/jpeg") from a route."""
+    def __init__(self, body, content_type, headers=()):
+        self.body, self.content_type, self.headers = body, content_type, list(headers)
 
 
 def route(method, path):

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Shrink movies/TV with HEVC NVENC, keeping resolution (or, for files whose video is already
 # small, only shrink the lossless audio: "audio-only", since 1.20.0).
-# Flow per file: encode to temp -> verify -> delete original -> copy new
+# Flow per file: encode to temp -> verify -> delete (or keep) original -> copy new
 # file to original folder (same name) -> verify copy -> delete temp.
 #
 # One process per GPU ("worker"), all taking files from the same queue and backlog;
@@ -112,7 +112,9 @@ replace() {  # $1=encoded file in TMP, $2=original path, $3=final path (same, or
   local out="$1" src="$2" dest="${3:-$2}"
   CRITICAL=1
   printf '%s\t%s\t%s\n' "$out" "$src" "$dest" > "$WSTATE/pending-replace"
-  rm -f -- "$src"
+  # Keep originals (1.32.0, a setting, off by default): a feature may move the original into a hidden folder on
+  # its own drive instead (features/keep_originals.py). If it doesn't (exit 1), the original is deleted as before.
+  python3 -I "$HERE/macenc_core.py" keep-original "$src" "$dest" "$(stat -c%s "$out")" </dev/null 2>>"$LOG" || rm -f -- "$src"
   if cp -- "$out" "$dest.part" && cmp -s -- "$out" "$dest.part" && mv -- "$dest.part" "$dest"; then
     rm -f -- "$out" "$WSTATE/pending-replace"
     CRITICAL=0; return 0
@@ -427,6 +429,13 @@ while true; do
 
   if [ "$DEST" != "$SRC" ] && [ -e "$DEST" ]; then
     log "SKIP $DEST already exists"; rm -f "$OUT"; skip_file "mkv name taken"; continue
+  fi
+  # Last step before the swap (1.32.0): features that need the original and the encode side by side,
+  # like the before/after pictures (features/compare.py). Never stops the encode.
+  if [ "$AUDIO_ONLY" = 0 ]; then
+    echo pictures > "$WSTATE/phase"
+    timeout 300 python3 -I "$HERE/macenc_core.py" before-replace "$OUT" "$SRC" "$DEST" </dev/null 2>>"$LOG" | while read -r l; do log "$l"; done
+    rm -f "$WSTATE/phase"
   fi
   if replace "$OUT" "$SRC" "$DEST"; then
     printf '%s\t%s\t%s\n' "$DEST" "$OLD" "$NEW" >> "$DONE"

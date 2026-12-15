@@ -45,7 +45,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.31.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.32.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -84,7 +84,8 @@ CACHE = DATA / "cache"
 # What `mediaenc move-data` copies (files and folders inside DATA)
 DATA_ITEMS = ["config.json", "macenc.db", "candidates.tsv", "done.tsv", "skipped.tsv", "originals.tsv", "encoded-details.tsv",
               "library-encodings.tsv", "audio.csv", "report.txt", "encode.log", "pathmap.conf", "workers.conf",
-              "title-quality.json", "logs", "cache", "state", "queue", "keys", "web/auth.json", "backups"]
+              "title-quality.json", "kept-originals.json", "restored-originals.json",
+              "events.jsonl", "frames", "logs", "cache", "state", "queue", "keys", "web/auth.json", "backups"]
 VIDEO_EXT = re.compile(r"\.(mkv|mp4|m4v|avi|ts|m2ts|mov|wmv)$", re.I)
 SETTLE_SECONDS = 120          # a file must be unchanged this long before it's picked (still importing)
 
@@ -1317,6 +1318,20 @@ def main(argv):
         # (1.20.0 asks with the file too and gets a 5th value; older ones get what they expect)
         print(int(cq), f"{int(float(max_rate_mbps) * 1000)}k", int(cfg["encode"]["min_saving"]),
               *([codec] if len(argv) > 4 else []), *([style] if len(argv) > 5 else []))
+    elif cmd == "keep-original":      # keep-original SOURCE FINAL NEW_SIZE: encode.sh, instead of deleting the original
+        import macenc_features        # exit 0 = a feature moved it away (features/keep_originals.py); 1 = delete it
+        cfg = load_config()
+        for feature_name, held in macenc_features.run_hook("keep_original", argv[2], argv[3], argv[4], cfg):
+            if held and os.path.isabs(str(held)) and not os.path.exists(argv[2]):
+                sys.exit(0)
+            if isinstance(held, str) and not os.path.isabs(held):
+                log_line(f"keep original: {held}")             # a feature's error text
+        sys.exit(1)
+    elif cmd == "before-replace":     # before-replace ENCODED SOURCE FINAL: every feature's before_replace hook (log lines)
+        import macenc_features
+        for feature_name, lines in macenc_features.run_hook("before_replace", argv[2], argv[3], argv[4], load_config()):
+            for line in ([lines] if isinstance(lines, str) else lines or []):
+                print(line)
     elif cmd == "encoder-preset":     # encoder-preset -> "p5 qres": NVENC preset + multipass (features/speed.py)
         try:
             import macenc_features

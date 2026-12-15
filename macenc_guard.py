@@ -7,6 +7,7 @@ Two reasons to pause a worker:
         has cooled to "resume at". (This PC's 2080 Ti has a dead fan and runs at 83-86 °C.)
   plex  Plex is transcoding a stream on the same GPU (Settings → Plex → give way); the encode
         continues when the stream ends, so the person watching gets the GPU.
+  hook  a feature's "hold_worker" hook gives a reason (1.32.0), like quiet hours (features/gpu_schedule.py).
 
 When a GPU is paused for heat, and when it continues, every feature's "heat" hook is called (1.26.0;
 features/alerts.py sends an email and/or a webhook message, at most once an hour per GPU).
@@ -58,6 +59,10 @@ def reasons_to_hold(worker_id, gpu, held_before, cfg, plex_gpus):
             reasons.append(f"GPU too hot ({temperature:.0f} °C); continues at {float(heat['resume_at']):.0f} °C")
     if cfg["plex"].get("give_way", True) and gpu and gpu.get("uuid") in plex_gpus:
         reasons.append("Plex is transcoding a stream on this GPU; continues when it ends")
+    import macenc_features                     # features' own reasons (1.32.0), like quiet hours (features/gpu_schedule.py)
+    for feature_name, reason in macenc_features.run_hook("hold_worker", worker_id, cfg):
+        if reason and isinstance(reason, str) and not reason.startswith(f"{feature_name}: "):
+            reasons.append(reason)
     return reasons
 
 

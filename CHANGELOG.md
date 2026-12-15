@@ -2,6 +2,18 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.32.0 – 2026-12-14
+Six new features, each a plug-in in features/ (switch any of them off by renaming its file to start with "_"):
+- **Keep originals (safety net), off by default** (Settings → Encoding → Keep originals). Instead of deleting an original after its encode, macenc moves it into a hidden `.macenc-originals` folder at the top of its watch folder, on the same drive (no extra drive needed, the move is instant). Kept for 14 days (you choose), and the oldest go first when a drive gets below the "keep free" amount or the per-drive limit. If there isn't room for both, the original is deleted as before. On the movie's or show's page: **Restore original** (the encode is deleted and macenc won't encode it again by itself) or **Encode again from original** (e.g. after choosing Best quality). Plex is kept out of that folder with a `.plexignore`.
+- **Before/after pictures** (on by default): just before an original is replaced, three moments (20/50/80 %) of the original and the encode are saved as pictures with the processor at low priority; HDR is tone-mapped so it looks right in a browser. Compare them with a slider on the movie's page, or with "Before / after" on an episode. The last 400 encodes are kept (about 1 MB each).
+- **Quiet hours** (Settings → GPUs & machines): pause chosen GPUs during set hours (every day, weekdays or weekends; across midnight works). The encode is frozen in place and continues when the quiet hours end.
+- **Search from anywhere**: Ctrl+K (⌘K) or "/" opens a search for movies, shows, pages, Settings sections and actions (pause/resume/stop a GPU, quick scan, log out). Also the ⌕ button in the top bar.
+- **Notifications**: a bell in the top bar lists what happened (finished encodes, failures, GPU errors, heat, machines offline, low quality scores, and "GPUs idle while files are waiting" after 10 minutes). Optional browser pop-ups while the dashboard is open, and a webhook for Discord, ntfy (phone push) or Home Assistant/any JSON address (Settings → Notifications). The dashboard can now be **installed as an app** (manifest: Chrome/Edge "Install", iPhone "Add to Home Screen").
+- **Stats page**: space saved per library folder, per GPU (time per file, files per hour) and per day for the last 30 days, a forecast, the biggest savings, and a **CSV download** of every encode.
+- **API access**: a read-only token (Settings → General) for /api/v1/status, /api/v1/stats and /api/v1/events, sent as "Authorization: Bearer <token>", for Home Assistant, Homepage or scripts.
+- Plug-in system: new hooks keep_original, before_replace, hold_worker; a route may return features.Raw(bytes, type) for pictures and files; the dashboard offers the "status" and "backlog" services.
+- encode.sh asks the safety net before deleting an original and calls before_replace; a GPU uses this after it restarts.
+
 ## 1.31.0 – 2026-12-14
 - **App menu under the icon.** Click the macenc icon (top left) for Settings, Requirements, Setup, About and Log out. The tab bar keeps the everyday pages (Dashboard, New, Movies, TV Shows, Ask AI), so it fits on one line down to 860 px. The menu closes on a choice, a click elsewhere or Esc, and works with the arrow keys; the icon stays highlighted while one of its pages is open.
 

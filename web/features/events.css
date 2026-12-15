@@ -1,0 +1,20 @@
+/* Notifications bell (features/events.py, 1.32.0) */
+.ev-wrap { position: relative; }
+.ev-bell { position: relative; background: rgba(255,255,255,.07); padding: 6px 10px; font-size: 15px; line-height: 1; }
+.ev-count { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px;
+  background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.ev-count.hidden { display: none; }
+.ev-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 20; width: min(400px, calc(100vw - 24px));
+  background: rgba(28,30,36,.98); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.55);
+  overflow: hidden; animation: menuin .14s ease-out; }
+.ev-panel.hidden { display: none; }
+.ev-head { display: flex; gap: 8px; align-items: center; padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.ev-head b { margin-right: auto; }
+.ev-small { font-size: 12px; padding: 4px 10px; background: rgba(255,255,255,.08); }
+.ev-list { max-height: 60vh; overflow-y: auto; padding: 6px; }
+.ev-item { display: flex; gap: 10px; padding: 9px 10px; border-radius: 12px; }
+.ev-item[data-details] { cursor: pointer; } .ev-item[data-details]:hover { background: rgba(255,255,255,.07); }
+.ev-item.new { background: rgba(10,132,255,.12); }
+.ev-item .tt { font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; } .ev-item .sm { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.ev-icon { flex: none; width: 20px; text-align: center; }
+@media (max-width: 760px) { .ev-panel { position: fixed; top: 60px; right: 12px; } }

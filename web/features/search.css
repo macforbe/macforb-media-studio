@@ -1,0 +1,19 @@
+/* Search window (features/search.py, 1.32.0) */
+.sk-back { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.55); display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; }
+.sk-back.hidden { display: none; }
+.sk { width: min(640px, 100%); background: rgba(28,30,36,.98); border: 1px solid rgba(255,255,255,.1); border-radius: 20px;
+  box-shadow: 0 30px 80px rgba(0,0,0,.6); overflow: hidden; display: grid; animation: menuin .14s ease-out; }
+.sk input { width: 100%; border: 0; border-bottom: 1px solid rgba(255,255,255,.08); border-radius: 0; background: transparent;
+  padding: 18px 20px; font-size: 17px; color: var(--text); outline: none; }
+.sk-list { max-height: 52vh; overflow-y: auto; padding: 6px; }
+.sk-item { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 12px; cursor: pointer; }
+.sk-item.on, .sk-item:hover { background: rgba(10,132,255,.22); }
+.sk-item .thumb, .sk-icon { width: 30px; flex: none; }
+.sk-icon { height: 30px; display: grid; place-items: center; border-radius: 8px; background: rgba(255,255,255,.07); color: var(--muted); }
+.sk-item .tt { font-weight: 600; } .sk-item .sm { color: var(--muted); font-size: 12px; }
+.sk-empty { padding: 14px; }
+.sk-foot { display: flex; gap: 16px; padding: 9px 16px; border-top: 1px solid rgba(255,255,255,.08); }
+kbd { font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 3px 6px; border-radius: 6px; background: rgba(255,255,255,.1); margin-right: 3px; }
+.sk-open { display: inline-flex; gap: 8px; align-items: center; background: rgba(255,255,255,.07); color: var(--muted); padding: 6px 12px; }
+.sk-open span { font-size: 16px; line-height: 1; } .sk-open:hover { color: var(--text); }
+@media (max-width: 760px) { .sk-open kbd { display: none; } .sk-back { padding-top: 8vh; } }

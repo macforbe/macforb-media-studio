@@ -13,6 +13,10 @@ there's no list to edit in `macenc_web.py`, `index.html`, `macenc_core.py` or th
 | `jobs=[{"name": "sync", "every": 600, "run": fn}]` | runs `fn()` every 10 minutes in the dashboard |
 | `hooks={"after_encode": fn}` | called after every encode replaced a file |
 | `hooks={"requirements": fn}` | adds lines to the Requirements page |
+| `hooks={"keep_original": fn}` | asked before an original is deleted; return where you moved it (`keep_originals.py`) |
+| `hooks={"before_replace": fn}` | called with the encode and the original side by side, just before the swap (`compare.py`) |
+| `hooks={"hold_worker": fn}` | a reason to pause a GPU now, checked every 15 s (`gpu_schedule.py`) |
+| `return Raw(bytes, "image/jpeg")` from a route | a picture or file instead of JSON (`compare.py`, `stats.py`) |
 | `toggle=fn` | the on/off switch of its Requirements line (`toggle={"setting": "<name>", ...}`) |
 
 Files starting with `_` are ignored (handy to switch a feature off). A feature that fails to load is

@@ -120,12 +120,61 @@
       <div class="dt-seasons" id="dtQuality">${Object.entries(tq.levels).map(([level, label]) =>
         `<button data-quality="${level}" class="${level === tq.level ? "on" : ""}">${esc(label)}</button>`).join("")}</div>
       <div class="muted small">${esc(tq.auto || QUALITY_HELP[tq.level] || "")}
-        ${encoded ? " Files that are already encoded stay as they are: macenc doesn't keep originals, so better quality for those needs a fresh download in " + (d.kind === "movie" ? "Radarr" : "Sonarr") + "." : ""}</div></section>`;
+        ${encoded && !d.originals?.items?.length ? " Files that are already encoded stay as they are" + (d.originals?.enabled ? " unless their original is still kept (see Kept originals)" : ": macenc didn't keep their originals (Settings → Encoding → Keep originals), so better quality for those needs a fresh download in " + (d.kind === "movie" ? "Radarr" : "Sonarr")) + "." : ""}</div></section>`;
   }
+
+  // "Kept originals" (features/keep_originals.py): put the original back, or encode it again from the original
+  function originalsCard(d) {
+    const items = d.originals?.items || [];
+    if (!items.length) return "";
+    return `<section class="card"><h2>Kept originals</h2>
+      <div class="muted small">The original of ${items.length === 1 ? "this encode is" : "these encodes are"} still kept on its drive.</div>
+      ${items.map(o => `<div class="dt-orig">
+        <div><div class="tt">${esc(o.file)}</div><div class="sm">${gb(o.size)} original · ${gb(o.new_size)} encode · kept until ${day(new Date(o.until * 1000).toISOString())}</div></div>
+        <div class="right"><button data-orig="restore" data-id="${esc(o.id)}">Restore original</button>
+          <button data-orig="again" data-id="${esc(o.id)}">Encode again from original</button></div></div>`).join("")}</section>`;
+  }
+
+  // "Before / after" pictures (features/compare.py): the same moment of the original and the encode, with a slider
+  function compareHtml(c) {
+    if (!c?.found) return "";
+    const pic = (n, which) => `/api/compare/picture?key=${c.key}&n=${n}&which=${which}`;
+    const first = c.moments[Math.floor(c.moments.length / 2)] || c.moments[0];
+    return `<div class="cmp" data-key="${esc(c.key)}">
+        <div class="cmp-view"><img class="cmp-a" alt="Original" src="${pic(first.n, "a")}"><img class="cmp-b" alt="Encode" src="${pic(first.n, "b")}">
+          <div class="cmp-line"></div><span class="cmp-label l">Original</span><span class="cmp-label r">Encode</span></div>
+        <input type="range" class="cmp-range" min="0" max="100" value="50" aria-label="Slide between the original and the encode">
+        <div class="dt-seasons">${c.moments.map(m => `<button data-moment="${m.n}" class="${m.n === first.n ? "on" : ""}">${clock(m.seconds)}</button>`).join("")}
+          <span class="muted small">${gb(c.sizes[0])} → ${gb(c.sizes[1])}${c.hdr ? (c.tonemapped ? " · HDR shown in normal colours" : " · HDR (colours look pale here)") : ""}</span></div></div>`;
+  }
+  const clock = s => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  function compareCard(d) {
+    return d.compare?.found ? `<section class="card wide"><h2>Before / after</h2>${compareHtml(d.compare)}</section>` : "";
+  }
+  async function openCompare(file) {                  // an episode's pictures, in a window over the page
+    const c = await api("/api/compare?path=" + encodeURIComponent(file)).catch(() => null);
+    if (!c?.found) return toast("No before/after pictures for this episode (they're saved for encodes from now on).");
+    const box = document.createElement("div"); box.className = "cmp-modal";
+    box.innerHTML = `<div class="card"><div class="row"><h2>${esc(c.name)}</h2><button class="right" data-close>Close</button></div>${compareHtml(c)}</div>`;
+    box.addEventListener("click", e => { if (e.target === box || e.target.closest("[data-close]")) box.remove(); });
+    document.body.appendChild(box);
+  }
+  // the slider and the moment buttons work the same on the page and in the window
+  document.addEventListener("input", e => {
+    if (!e.target.classList.contains("cmp-range")) return;
+    e.target.closest(".cmp").querySelector(".cmp-view").style.setProperty("--cut", e.target.value + "%");
+  });
+  document.addEventListener("click", e => {
+    const b = e.target.closest(".cmp [data-moment]"); if (!b) return;
+    const box = b.closest(".cmp"), key = box.dataset.key;
+    box.querySelector(".cmp-a").src = `/api/compare/picture?key=${key}&n=${b.dataset.moment}&which=a`;
+    box.querySelector(".cmp-b").src = `/api/compare/picture?key=${key}&n=${b.dataset.moment}&which=b`;
+    box.querySelectorAll("[data-moment]").forEach(x => x.classList.toggle("on", x === b));
+  });
 
   function movieBody(d) {
     const s = d.state || {};
-    return `${qualityCard(d)}<section class="card"><h2>macenc</h2>
+    return `${compareCard(d)}${qualityCard(d)}${originalsCard(d)}<section class="card"><h2>macenc</h2>
         <div class="dt-state"><span class="big">${esc(stateText(s) || "No file")}</span></div>
         ${facts([["Before", s.before && gb(s.before)], ["After", s.after && gb(s.after)],
                  ["Quality check", s.score && `${esc(s.score.method)} ${s.score.score}${s.score.low ? " · low, kept the original" : ""}`]])}</section>
@@ -145,7 +194,8 @@
         <span class="n">${esc(e.label)}</span>
         <div><div class="tt">${esc(e.title || "TBA")}</div><div class="sm">${[day(e.aired), e.res, e.codec, e.quality, e.size && gb(e.size)].filter(Boolean).map(esc).join(" · ")}</div></div>
         <div class="right">${e.file ? stateTag(e) : `<span class="tag">No file</span>`}
-          ${e.file && e.status === "waiting" ? `<button data-dt="encode" data-file="${esc(e.file)}">Encode next</button>` : ""}</div>
+          ${e.file && e.status === "waiting" ? `<button data-dt="encode" data-file="${esc(e.file)}">Encode next</button>` : ""}
+          ${e.file && e.status === "encoded" && d.compare_on ? `<button data-dt="compare" data-file="${esc(e.file)}">Before / after</button>` : ""}</div>
       </div>`).join("");
   }
 
@@ -159,7 +209,7 @@
     return `<section class="card wide"><div class="row"><h2>Episodes</h2><span class="muted small">${d.files} of ${d.episodes} episodes on disk · ${gb(d.size)}</span></div>
         <div class="dt-seasons">${seasons.map(x => `<button data-season="${x.n}" class="${x.n === season ? "on" : ""}">${x.n ? "Season " + x.n : "Specials"}</button>`).join("")}</div>
         <div id="dtEpisodes">${episodesHtml(d)}</div></section>
-      ${qualityCard(d)}<section class="card"><h2>macenc</h2>
+      ${qualityCard(d)}${originalsCard(d)}<section class="card"><h2>macenc</h2>
         <div class="dt-state"><span class="big">${e.encoded || 0}</span><span class="muted">encoded · saved ${gb(e.saved || 0)}</span></div>
         ${facts([["Waiting", e.waiting], ["In queue", e.queued], ["Encoding now", e.encoding], ["Skipped", e.skipped]])}</section>
       <section class="card"><h2>About</h2>${facts([["Network", esc(d.network)], ["Status", esc(d.show_status)], ["Rated", esc(d.cert)],
@@ -179,6 +229,15 @@
     catch (err) { $("dtHead").innerHTML = `<div class="err">${esc(err.message)}</div>`; return; }
     if (d.kind === "movie" || d.kind === "show")                 // the quality choice, if that feature is installed
       d.title_quality = await api(`/api/title-quality?key=${d.kind}:${d.id}`).catch(() => null);
+    // kept originals and before/after pictures, if those features are installed
+    const files = d.kind === "show" ? (d.episode_seasons || []).flatMap(x => x.episodes.map(ep => ep.file).filter(Boolean)) : [d.file].filter(Boolean);
+    if (files.length) {
+      const query = files.map(f => "path=" + encodeURIComponent(f)).join("&");
+      [d.originals, d.compare] = await Promise.all([
+        api("/api/originals?" + query).catch(() => null),
+        d.kind === "movie" ? api("/api/compare?path=" + encodeURIComponent(d.file)).catch(() => null) : null]);
+      d.compare_on = featureList.some(f => f.name === "compare");
+    }
     if (queryFromHash() !== query) return;            // you clicked something else meanwhile
     if (d.error) { $("dtHead").innerHTML = `<div class="dt-info"><h1>Not found</h1><div class="dt-overview">${esc(d.error)}</div></div>`; return; }
     current = Object.assign(d, {_query: query});
@@ -198,6 +257,16 @@
       $("dtEpisodes").innerHTML = episodesHtml(current);
       return;
     }
+    if (b.dataset.orig) {
+      const again = b.dataset.orig === "again";
+      if (!confirm(again ? "Put the original back and encode it again from it? The current encode is deleted."
+                         : "Put the original back? The encode is deleted, and macenc won't encode this file again by itself.")) return;
+      b.disabled = true;
+      try { toast((await api("/api/originals/restore", {id: b.dataset.id, again})).message); load(current._query); }
+      catch (err) { toast(err.message); b.disabled = false; }
+      return;
+    }
+    if (b.dataset.dt === "compare") { openCompare(b.dataset.file); return; }
     if (b.dataset.quality) {
       try {
         const r = await api("/api/title-quality", {key: `${current.kind}:${current.id}`, level: b.dataset.quality});

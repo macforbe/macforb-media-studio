@@ -1,0 +1,13 @@
+  <main id="statsTab" class="hidden">
+    <div class="group">
+      <div class="ghead"><h2>Stats</h2><span class="muted">What macenc has done so far, and what's left</span>
+        <span class="right"><a class="button" id="stCsv" href="/api/stats/csv" download>Download CSV</a></span></div>
+      <div class="grid g4" id="stTiles"></div>
+    </div>
+    <section class="card"><h2>Space saved per day, last 30 days</h2><div id="stDays" class="st-days"></div></section>
+    <div class="grid g2">
+      <section class="card"><h2>Per library folder</h2><div id="stLibs"></div></section>
+      <section class="card"><h2>Per GPU</h2><div id="stGpus"></div></section>
+    </div>
+    <section class="card"><h2>Biggest savings</h2><div id="stBig"></div></section>
+  </main>

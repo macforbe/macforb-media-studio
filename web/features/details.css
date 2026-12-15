@@ -59,3 +59,21 @@ main.dt { max-width: none; padding: 0 0 70px; gap: 0; }
   .dt-history div { grid-template-columns: 1fr; gap: 0; }
   .dt-ep { grid-template-columns: 56px minmax(0, 1fr); } .dt-ep .right { grid-column: 2; justify-items: start; text-align: left; display: flex; gap: 8px; align-items: center; }
 }
+
+/* Kept originals (1.32.0) */
+.dt-orig { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
+.dt-orig:first-of-type { border-top: 0; }
+.dt-orig .tt { font-weight: 600; overflow-wrap: anywhere; } .dt-orig .sm { color: var(--muted); font-size: 12.5px; }
+.dt-orig .right { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+/* Before / after slider (1.32.0): the encode lies on top of the original and is cut at the slider */
+.cmp { display: grid; gap: 10px; }
+.cmp-view { --cut: 50%; position: relative; border-radius: 14px; overflow: hidden; background: #000; aspect-ratio: 16 / 9; }
+.cmp-view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cmp-view .cmp-b { clip-path: inset(0 0 0 var(--cut)); }
+.cmp-line { position: absolute; top: 0; bottom: 0; left: var(--cut); width: 2px; background: rgba(255,255,255,.85); box-shadow: 0 0 8px rgba(0,0,0,.6); pointer-events: none; }
+.cmp-label { position: absolute; top: 10px; padding: 3px 10px; border-radius: 99px; background: rgba(0,0,0,.55); font-size: 12px; font-weight: 600; }
+.cmp-label.l { left: 10px; } .cmp-label.r { right: 10px; }
+.cmp-range { width: 100%; accent-color: var(--accent); }
+.cmp-modal { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.7); display: grid; place-items: center; padding: 20px; }
+.cmp-modal > .card { width: min(1200px, 100%); max-height: 100%; overflow: auto; background: var(--solid); }
+.cmp-modal .row { display: flex; align-items: center; gap: 10px; } .cmp-modal .row .right { margin-left: auto; }
