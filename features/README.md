@@ -59,7 +59,8 @@ FEATURE = Feature(
     description="Shown under the heading on the Settings card.",
     settings="mine", defaults={"enabled": False, "greeting": "hi", "url": "", "api_key": "", "every": 10},
     fields=[                                  # types: bool, text, url, secret, int, select, folder
-        {"key": "enabled", "type": "bool", "label": "Turn it on"},
+        {"key": "enabled", "type": "bool", "label": "Turn it on", "switch": True,   # switch: a big On/Off switch, saves at once
+         "on": "On: what happens now.", "off": "Off: what happens now."},
         {"key": "greeting", "type": "select", "label": "Greeting", "options": [["hi", "Hi"], ["hello", "Hello"]]},
         {"key": "url", "type": "url", "label": "Address", "placeholder": "http://127.0.0.1:1234"},
         {"key": "api_key", "type": "secret", "label": "API key", "help": "Leave empty to keep the saved key."},

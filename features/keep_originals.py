@@ -279,7 +279,9 @@ FEATURE = Feature(
     settings="keep_originals",
     defaults={"enabled": False, "days": 14, "keep_free_gb": 100, "max_gb": 1000},
     fields=[
-        {"key": "enabled", "type": "bool", "label": "Keep replaced originals for a while"},
+        {"key": "enabled", "type": "bool", "switch": True, "label": "Keep originals",
+         "on": "On: after each encode the original is moved to a hidden folder on the same drive and kept, so you can undo it.",
+         "off": "Off: the original is deleted as soon as its encode is checked (the normal way)."},
         {"key": "days", "type": "int", "label": "Keep them for (days)", "min": 1, "max": 365},
         {"key": "keep_free_gb", "type": "int", "label": "Always keep this much free on each drive (GB)", "min": 20, "max": 100000,
          "help": "When a drive gets fuller, the oldest kept originals on it are deleted first. If there's no room at all, "

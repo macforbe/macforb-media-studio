@@ -2,6 +2,10 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.33.0 – 2026-12-14
+- **Clear On/Off switches.** Keep originals (Settings → Encoding), Before/after pictures (Settings → Encoding) and Quiet hours (Settings → GPUs & machines) now have a big On/Off switch at the top of their card that saves the moment you flip it, with a line saying what that state does (e.g. "Off: the original is deleted as soon as its encode is checked"). The card's other settings are dimmed while it's off. Keep originals is still off unless you turn it on.
+- Plug-in system: a "bool" field with "switch": True (and "on"/"off" texts) is drawn as such a switch.
+
 ## 1.32.0 – 2026-12-14
 Six new features, each a plug-in in features/ (switch any of them off by renaming its file to start with "_"):
 - **Keep originals (safety net), off by default** (Settings → Encoding → Keep originals). Instead of deleting an original after its encode, macenc moves it into a hidden `.macenc-originals` folder at the top of its watch folder, on the same drive (no extra drive needed, the move is instant). Kept for 14 days (you choose), and the oldest go first when a drive gets below the "keep free" amount or the per-drive limit. If there isn't room for both, the original is deleted as before. On the movie's or show's page: **Restore original** (the encode is deleted and macenc won't encode it again by itself) or **Encode again from original** (e.g. after choosing Best quality). Plex is kept out of that folder with a `.plexignore`.

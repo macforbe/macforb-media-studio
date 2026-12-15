@@ -46,6 +46,8 @@ class Feature:
                  validate=None, get=None, post=None, public_get=None, tab=None, jobs=(), hooks=None, toggle=None):
         """name: short id (also the file name). settings: its section in config.json (often the same as name).
         fields: [{"key", "label", "type": one of FIELD_TYPES, "help", "min", "max", "options", "placeholder"}].
+        A "bool" field with "switch": True is drawn as a big On/Off switch at the top of the card that saves at once;
+        its "on" / "off" texts say what each state means (use it for the feature's main "enabled" setting).
         validate(section, cfg): extra checks after the fields are saved; raise ValueError("plain English") to refuse.
         tab: {"label": "New", "after": "dash"} (after: the id of the tab it goes behind).
              {"hidden": True}: a page with no tab button, opened by the feature's own JS (showTab("<name>")).

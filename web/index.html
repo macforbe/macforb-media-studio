@@ -65,6 +65,18 @@
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px;
     -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
   .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  /* big On/Off switch at the top of a settings card (a feature field with "switch": true); saves at once */
+  .sw-row { display: flex; align-items: center; gap: 14px; margin: 4px 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--panel2); }
+  .sw-row .sw-text { flex: 1; } .sw-row .sw-text b { display: block; font-size: 15px; }
+  .sw-row .sw-text span { color: var(--muted); font-size: 13px; }
+  button.sw { flex: none; width: 92px; height: 38px; border-radius: 999px; border: 0; padding: 0 12px 0 40px; position: relative;
+    background: rgba(255,255,255,.16); color: var(--text); font-weight: 700; font-size: 14px; text-align: left; cursor: pointer; transition: background .2s, padding .2s; }
+  button.sw::before { content: ""; position: absolute; top: 4px; left: 4px; width: 30px; height: 30px; border-radius: 50%; background: #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,.35); transition: left .2s; }
+  button.sw[aria-checked="true"] { background: var(--good); color: #04210c; padding: 0 40px 0 14px; }
+  button.sw[aria-checked="true"]::before { left: 58px; }
+  button.sw:disabled { opacity: .6; cursor: wait; }
+  .card.set.sw-off .sw-dim { opacity: .45; }
   /* Dashboard sections: each group of cards gets a title and a one-line description */
   #dash { gap: 44px; }
   .group { display: grid; gap: 16px; }
@@ -1420,6 +1432,9 @@ const featureFieldId = (f, field) => `ff-${f.name}-${field.key}`;
 function featureFieldHtml(f, field) {
   const id = featureFieldId(f, field), help = field.help ? `<div class="help">${esc(field.help)}</div>` : "";
   const placeholder = field.placeholder ? ` placeholder="${esc(field.placeholder)}"` : "";
+  if (field.type === "bool" && field.switch) return `<div class="sw-row"><div class="sw-text"><b>${esc(field.label)}</b><span id="${id}-state"></span></div>
+    <button type="button" class="sw" role="switch" aria-checked="false" id="${id}" data-feature-switch="${esc(f.name)}" data-key="${esc(field.key)}"
+      aria-label="${esc(field.label)}">Off</button></div>${help}`;
   if (field.type === "bool") return `<label class="check"><input type="checkbox" id="${id}"> ${esc(field.label)}</label>${help}`;
   if (field.type === "select") return `<label>${esc(field.label)}<select id="${id}">${(field.options || []).map(o => {
     const [value, text] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(value)}">${esc(text)}</option>`; }).join("")}</select></label>${help}`;
@@ -1433,8 +1448,9 @@ function renderFeatureSettings() {
     const card = document.createElement("div");
     card.className = "card set"; card.dataset.featureCard = f.name;
     card.innerHTML = `<h2>${esc(f.title)}</h2>${f.description ? `<div class="help">${esc(f.description)}</div>` : ""}
-      ${f.fields.map(field => featureFieldHtml(f, field)).join("")}
-      <div><button class="primary" data-feature-save="${esc(f.name)}">Save</button></div>`;
+      ${f.fields.filter(field => field.switch).map(field => featureFieldHtml(f, field)).join("")}
+      <div class="sw-dim">${f.fields.filter(field => !field.switch).map(field => featureFieldHtml(f, field)).join("")}
+      <div><button class="primary" data-feature-save="${esc(f.name)}">Save</button></div></div>`;
     $("setCards").appendChild(card);
     const page = SECTIONS.find(s => s[0] === f.settings_page) || SECTIONS.find(s => s[0] === "integrations");
     if (!page[3].includes(f.title)) page[3].push(f.title);
@@ -1447,7 +1463,8 @@ function fillFeatureSettings(s) {
     const values = s[f.section] || {};
     for (const field of f.fields) {
       const box = $(featureFieldId(f, field)); if (!box) continue;
-      if (field.type === "bool") box.checked = !!values[field.key];
+      if (field.type === "bool" && field.switch) setSwitch(f, field, !!values[field.key]);
+      else if (field.type === "bool") box.checked = !!values[field.key];
       else if (field.type === "secret") { box.value = ""; $(box.id + "-set").textContent = values[field.key + "_set"] ? "(saved, leave empty to keep)" : ""; }
       else box.value = values[field.key] ?? "";
     }
@@ -1457,8 +1474,26 @@ document.addEventListener("click", e => {
   const b = e.target.closest("button[data-feature-save]"); if (!b) return;
   const f = featureList.find(f => f.name === b.dataset.featureSave);
   const values = Object.fromEntries(f.fields.map(field => {
-    const box = $(featureFieldId(f, field)); return [field.key, field.type === "bool" ? box.checked : box.value]; }));
+    const box = $(featureFieldId(f, field));
+    return [field.key, field.switch ? box.getAttribute("aria-checked") === "true" : field.type === "bool" ? box.checked : box.value]; }));
   busy(b, async () => { const m = (await api("/api/settings", {[f.section]: values})).message; loadSettings(); return m; });
+});
+// A big On/Off switch: shows its state (field.on / field.off say what that means) and dims the card's other settings when off
+function setSwitch(f, field, on) {
+  const b = $(featureFieldId(f, field)); if (!b) return;
+  b.setAttribute("aria-checked", on ? "true" : "false"); b.textContent = on ? "On" : "Off";
+  $(b.id + "-state").textContent = (on ? field.on : field.off) || "";
+  b.closest(".card").classList.toggle("sw-off", !on);
+}
+// Flipping a switch saves only that one setting, right away (other unsaved boxes in the card are left alone)
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button[data-feature-switch]"); if (!b) return;
+  const f = featureList.find(f => f.name === b.dataset.featureSwitch), field = f.fields.find(x => x.key === b.dataset.key);
+  const on = b.getAttribute("aria-checked") !== "true";
+  b.disabled = true; setSwitch(f, field, on);
+  try { await api("/api/settings", {[f.section]: {[field.key]: on}}); toast(`${f.title}: ${on ? "on" : "off"}`); }
+  catch (err) { setSwitch(f, field, !on); toast(err.message || String(err)); }
+  finally { b.disabled = false; }
 });
 
 // ---- small helpers shared by tabs (posters, times) ----

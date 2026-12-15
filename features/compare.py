@@ -122,7 +122,9 @@ FEATURE = Feature(
                  "processor at low priority, a few seconds per file, about 1 MB each."),
     settings="compare", defaults={"enabled": True, "keep": 400},
     fields=[
-        {"key": "enabled", "type": "bool", "label": "Save before/after pictures of each encode"},
+        {"key": "enabled", "type": "bool", "switch": True, "label": "Before/after pictures",
+         "on": "On: 3 pictures of each file are saved before the original is replaced (a few seconds on the CPU).",
+         "off": "Off: no pictures are saved."},
         {"key": "keep", "type": "int", "label": "Keep the pictures of the last … encodes", "min": 10, "max": 5000},
     ],
     settings_page="encoding",

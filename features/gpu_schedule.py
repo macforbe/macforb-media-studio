@@ -73,7 +73,9 @@ FEATURE = Feature(
                  "GPU temperature above."),
     settings="gpu_schedule", defaults={"enabled": False, "start": 17, "end": 23, "days": "every", "gpus": ""},
     fields=[
-        {"key": "enabled", "type": "bool", "label": "Pause during quiet hours"},
+        {"key": "enabled", "type": "bool", "switch": True, "label": "Quiet hours",
+         "on": "On: the GPUs below pause during these hours (after the file they're on).",
+         "off": "Off: the GPUs encode at any time."}, 
         {"key": "start", "type": "int", "label": "From (hour, 0–23)", "min": 0, "max": 23},
         {"key": "end", "type": "int", "label": "Until (hour, 0–23)", "min": 0, "max": 23,
          "help": "Across midnight works too: 22 to 7."},
