@@ -9,6 +9,36 @@
 <link rel="icon" href="/brand/icon-512.png" type="image/png" sizes="512x512">
 <link rel="apple-touch-icon" href="/brand/icon-180.png">
 <meta name="theme-color" content="#171a21">
+<script>
+/* Cookies & browser storage (1.35.0, EU cookie law). macenc has one cookie, macenc_session (needed to stay logged in,
+   set by the server). Everything else it keeps in the browser is a preference (PREFERENCE_KEYS below) and is only
+   saved after "Accept all" on the cookie notice. Until then, and after "Essential only", those keys live in memory
+   for this page only: localStorage is wrapped here, so the rest of the code (and features/) needs no changes.
+   A new key starting with "macenc." is a preference automatically; list it on the legal page (web/features/legal-page.html). */
+const CONSENT_KEY = "macenc.consent";
+const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "macenc.events.popups"];
+(() => {
+  const proto = Storage.prototype, real = {get: proto.getItem, set: proto.setItem, remove: proto.removeItem};
+  const memory = new Map();
+  let choice = null;
+  try { choice = JSON.parse(real.get.call(localStorage, CONSENT_KEY) || "null"); } catch (e) { choice = null; }
+  window.cookieChoice = choice;                       // null = not asked yet; {prefs: true|false, at}
+  const held = (store, key) => store === localStorage && key !== CONSENT_KEY && String(key).startsWith("macenc.")
+                               && window.cookieChoice?.prefs !== true;
+  proto.getItem = function (key) { return held(this, key) ? (memory.has(key) ? memory.get(key) : null) : real.get.call(this, key); };
+  proto.setItem = function (key, value) { if (held(this, key)) memory.set(key, String(value)); else real.set.call(this, key, value); };
+  proto.removeItem = function (key) { if (held(this, key)) memory.delete(key); else real.remove.call(this, key); };
+  const dropSaved = () => Object.keys(localStorage).filter(k => k.startsWith("macenc.") && k !== CONSENT_KEY)
+                                                   .forEach(k => real.remove.call(localStorage, k));
+  if (choice && choice.prefs === false) dropSaved();
+  window.saveCookieChoice = prefs => {
+    window.cookieChoice = {v: 1, prefs: !!prefs, at: new Date().toISOString()};
+    real.set.call(localStorage, CONSENT_KEY, JSON.stringify(window.cookieChoice));
+    if (prefs) memory.forEach((value, key) => real.set.call(localStorage, key, value));   // keep this visit's choices
+    else dropSaved();
+  };
+})();
+</script>
 <style>
   /* Look (1.27.0, "think Apple TV"): near-black with a soft glow, frosted-glass cards, capsule buttons,
      white "focused" tab and primary buttons, big bold titles, poster art. --panel/--panel2 are see-through
@@ -319,6 +349,54 @@
   .preset.on { border-color: var(--accent); background: rgba(10,132,255,.12); }
   .preset input { display: none; }
   .days div { flex: 1; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; }
+
+  /* ---- 1.35.0: header icons, status chip, footer, cookie notice ---- */
+  header::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgba(10,132,255,.7) 25%, rgba(191,90,242,.7) 75%, transparent); opacity: .55; }
+  .hstatus { order: -1; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 99px; font-size: 13px; white-space: nowrap;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.07); color: #d1d1d6; cursor: pointer; }
+  .hstatus:hover { background: rgba(255,255,255,.11); }
+  .hstatus .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .hstatus.run .dot { background: var(--good); box-shadow: 0 0 0 0 rgba(48,209,88,.6); animation: hpulse 2s infinite; }
+  .hstatus.warn .dot { background: var(--warn); } .hstatus.bad .dot { background: var(--bad); }
+  @keyframes hpulse { 70% { box-shadow: 0 0 0 7px rgba(48,209,88,0); } 100% { box-shadow: 0 0 0 0 rgba(48,209,88,0); } }
+  /* the app menu again as plain icons, right side of the top bar */
+  .hicons { display: flex; align-items: center; gap: 2px; padding-left: 8px; margin-left: 2px; border-left: 1px solid rgba(255,255,255,.09); }
+  .hicons button { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: none; color: #c7c7cc; }
+  .hicons button:hover, .hicons button:focus-visible { background: rgba(255,255,255,.1); color: var(--text); outline: none; }
+  .hicons button.on { background: rgba(10,132,255,.22); color: #fff; }
+  .hicons button.out:hover { background: rgba(255,69,58,.16); color: var(--bad); }
+  .hicons svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  /* footer, on every page (the login page too) */
+  #siteFooter { max-width: 1480px; margin: 10px auto 0; padding: 22px 28px 30px; border-top: 1px solid rgba(255,255,255,.07);
+    display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; color: var(--muted); font-size: 13px; }
+  #siteFooter .fbrand { display: flex; align-items: center; gap: 10px; }
+  #siteFooter .fbrand img { width: 26px; height: 26px; border-radius: 7px; }
+  #siteFooter .fbrand b { color: var(--text); font-size: 14px; }
+  #siteFooter nav { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-left: auto; }
+  #siteFooter a, #siteFooter nav button { color: #c7c7cc; text-decoration: none; background: none; padding: 0; font-size: 13px; font-weight: 500; border-radius: 4px; }
+  #siteFooter a:hover, #siteFooter nav button:hover { color: var(--text); text-decoration: underline; }
+  #siteFooter .fnote { width: 100%; display: flex; flex-wrap: wrap; gap: 4px 18px; justify-content: space-between; font-size: 12px; }
+  #app.hidden ~ #siteFooter .app-only { display: none; }
+  #app.hidden ~ #siteFooter { max-width: 560px; justify-content: center; border-top: 0; }
+  #app.hidden ~ #siteFooter nav { margin-left: 0; justify-content: center; } #app.hidden ~ #siteFooter .fnote { justify-content: center; text-align: center; }
+  /* cookie notice: bottom of the screen, first visit only; both answers equally easy (as the EU rules ask) */
+  .cookiebar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 50; width: min(720px, calc(100% - 24px));
+    padding: 18px 20px; border-radius: 20px; background: rgba(28,30,36,.97); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
+    border: 1px solid rgba(255,255,255,.12); box-shadow: 0 18px 60px rgba(0,0,0,.6); display: grid; gap: 10px; animation: cookiein .25s ease-out; }
+  .cookiebar.hidden { display: none; }
+  @keyframes cookiein { from { opacity: 0; transform: translate(-50%, 16px); } }
+  .cookiebar h3 { margin: 0; font-size: 16px; } .cookiebar p { margin: 0; color: #d1d1d6; font-size: 14px; line-height: 1.5; }
+  .cookiebar .cbtns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .cookiebar .cbtns a { margin-left: auto; color: var(--accent); font-size: 14px; }
+  .cookiebar .cchoices { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.05); font-size: 14px; }
+  .cookiebar .cchoices.hidden { display: none; } .cookiebar .cchoices small { display: block; color: var(--muted); margin-left: 26px; }
+  @media (max-width: 860px) { .hstatus { display: none; } .hicons { border-left: 0; padding-left: 0; } .hicons .lesser { display: none; } }
+  @media (max-width: 760px) {      /* phones: icon, search, bell, Settings and Log out on one row */
+    header .right { gap: 4px; } header .brand { padding-right: 6px; } header h1 { font-size: 19px; }
+    .hicons button { width: 32px; height: 32px; } .hicons [data-hicon="about"] { display: none; } }
+  @media (max-width: 760px) { #siteFooter { padding: 18px 14px 90px; } #siteFooter nav { margin-left: 0; } .cookiebar { bottom: 10px; padding: 14px; }
+    .cookiebar .cbtns button { flex: 1; } .cookiebar .cbtns a { margin-left: 0; width: 100%; text-align: center; } }
 </style>
 </head>
 <body>
@@ -339,6 +417,7 @@
     <input id="code2fa" type="text" class="hidden" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code from your authenticator app (or a recovery code)">
     <button id="authBtn" class="primary">Log in</button>
     <div id="authErr" class="err"></div>
+    <div class="muted small" style="text-align:center">By logging in you agree to the <a href="/terms">terms</a>. <a href="/privacy">Privacy</a> · <a href="/cookies">Cookies</a></div>
   </div>
 </div>
 
@@ -361,7 +440,19 @@
       </div>
     </div>
     <nav class="tabs"><button id="tabDash" class="on">Dashboard</button><button id="tabMov">Movies</button><button id="tabTv">TV Shows</button><button id="tabAi">Ask AI</button></nav>
-    <div class="right"><span id="updated" class="muted small"></span></div>
+    <div class="right">
+      <!-- live summary; click for the dashboard. #updated keeps the "updated 12:00" text (now its tooltip line) -->
+      <button class="hstatus" id="hStatus" type="button" title="Dashboard"><span class="dot"></span><span id="hStatusText">Loading…</span></button>
+      <span id="updated" class="muted small hidden"></span>
+      <!-- 1.35.0: the app menu again, as plain icons (each one clicks the matching menu item) -->
+      <span class="hicons" role="toolbar" aria-label="Menu shortcuts">
+        <button type="button" data-hicon="set" data-click="tabSet" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+        <button type="button" data-hicon="req" data-click="tabReq" class="lesser" title="Requirements" aria-label="Requirements"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></button>
+        <button type="button" data-hicon="wiz" data-click="tabWiz" class="lesser" title="Setup" aria-label="Setup"><svg viewBox="0 0 24 24"><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8l1.4 1.4M17.8 6.2l1.4-1.4M12.2 6.2l-1.4-1.4"/><path d="M15 9l-12 12"/></svg></button>
+        <button type="button" data-hicon="about" data-click="tabAbout" title="About" aria-label="About"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/></svg></button>
+        <button type="button" data-click="logout" class="out" title="Log out" aria-label="Log out"><svg viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></button>
+      </span>
+    </div>
   </header>
   <main id="dash">
     <section class="card hidden" id="cleanCard"></section>
@@ -1033,6 +1124,32 @@
     </section>
   </main>
 </div>
+<footer id="siteFooter">
+  <div class="fbrand"><img src="/brand/icon.svg" alt=""><div><b>macenc</b> <span id="fVer"></span><br>GPU re-encoder for your own media library</div></div>
+  <nav aria-label="Footer">
+    <button type="button" class="app-only" data-click="tabAbout">About</button>
+    <button type="button" class="app-only" data-click="tabReq">Requirements</button>
+    <a href="/privacy">Privacy</a><a href="/cookies">Cookies</a><a href="/terms">Terms</a>
+    <button type="button" id="cookieAgain">Cookie settings</button>
+  </nav>
+  <div class="fnote"><span>Runs on your own computer. No ads, no tracking, one cookie to keep you logged in.</span><span id="fCopy"></span></div>
+</footer>
+<div class="cookiebar hidden" id="cookieBar" role="dialog" aria-labelledby="cookieTitle" aria-describedby="cookieText">
+  <h3 id="cookieTitle">Cookies &amp; privacy</h3>
+  <p id="cookieText">macenc uses one cookie that's needed to keep you logged in. With your OK it also remembers a few display choices in
+    this browser, like the last Settings page you opened. No ads, no tracking, nothing shared with other companies.</p>
+  <div class="cchoices hidden" id="cookieChoices">
+    <label class="check"><input type="checkbox" checked disabled> Needed <small>The login cookie and this choice. Always on.</small></label>
+    <label class="check"><input type="checkbox" id="cookiePrefs"> Preferences <small>Remember display choices in this browser.</small></label>
+  </div>
+  <div class="cbtns">
+    <button class="primary" id="cookieAll" type="button">Accept all</button>
+    <button id="cookieEssential" type="button">Essential only</button>
+    <button id="cookieChoose" type="button">Choose</button>
+    <button id="cookieSave" type="button" class="hidden">Save my choice</button>
+    <a href="/cookies">Read more</a>
+  </div>
+</div>
 <div id="toast"></div>
 
     <dialog id="fbDlg" class="fb">
@@ -1137,6 +1254,52 @@ document.addEventListener("keydown", e => {
     items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); e.preventDefault();
   }
 });
+// ---- 1.35.0: top-bar status, menu icons, footer, cookie notice ----
+// One line in the top bar: how many GPUs are encoding and how much is waiting
+function headerStatus(d) {
+  const chip = $("hStatus"); if (!chip) return;
+  if (!d) { chip.className = "hstatus bad"; $("hStatusText").textContent = "Connection lost"; chip.title = "Retrying…"; return; }
+  const workers = d.workers || [], busy = workers.filter(w => w.current && w.state !== "paused").length;
+  const offline = workers.filter(w => w.state === "offline").length, waiting = (d.backlog_count || 0) + (d.queue || []).length;
+  const parts = [busy ? `${busy} GPU${busy === 1 ? "" : "s"} encoding` : workers.some(w => w.state === "paused") ? "Paused"
+                 : workers.length && workers.every(w => w.state === "stopped") ? "Stopped" : waiting ? "Not encoding" : "All caught up"];
+  if (waiting) parts.push(`${waiting.toLocaleString()} waiting`);
+  if (offline) parts.push(`${offline} offline`);
+  chip.className = "hstatus " + (offline ? "warn" : busy ? "run" : "");
+  $("hStatusText").textContent = parts.join(" · ");
+  chip.title = "Dashboard · " + $("updated").textContent;
+}
+$("hStatus").onclick = () => showTab("dash");
+// Buttons that do what another button does (the top-bar icons and footer links click the app menu's items)
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-click]"); if (!b) return;
+  appMenu(false); $(b.dataset.click)?.click();
+});
+// Footer: version and "© year name" (public, so the login page has them too)
+(async () => {
+  try { const s = await (await fetch("/api/session")).json(); $("fVer").textContent = s.version ? "v" + s.version : ""; } catch (e) {}
+  let who = "";
+  try { who = (await (await fetch("/api/legal")).json()).operator || ""; } catch (e) {}
+  $("fCopy").textContent = `© ${new Date().getFullYear()}${who ? " " + who : " macenc"}`;
+})();
+// Cookie notice: on the first visit, and again from "Cookie settings" in the footer
+function cookieBar(open) {
+  $("cookieBar").classList.toggle("hidden", !open);
+  $("cookieChoices").classList.add("hidden"); $("cookieSave").classList.add("hidden"); $("cookieChoose").classList.remove("hidden");
+  $("cookiePrefs").checked = window.cookieChoice?.prefs === true;
+}
+function chooseCookies(prefs) {
+  saveCookieChoice(prefs); cookieBar(false);
+  toast(prefs ? "Thanks. Your display choices will be remembered." : "Only the login cookie is used. Display choices are forgotten when you close the page.");
+}
+$("cookieAll").onclick = () => chooseCookies(true);
+$("cookieEssential").onclick = () => chooseCookies(false);
+$("cookieSave").onclick = () => chooseCookies($("cookiePrefs").checked);
+$("cookieChoose").onclick = () => {
+  $("cookieChoices").classList.remove("hidden"); $("cookieSave").classList.remove("hidden"); $("cookieChoose").classList.add("hidden"); };
+$("cookieAgain").onclick = () => cookieBar(true);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("cookieBar").classList.contains("hidden") && window.cookieChoice) cookieBar(false); });
+if (!window.cookieChoice) cookieBar(true);
 $("logout").onclick = async () => { await api("/api/logout", {}); setupMode = false; showAuth(); };
 
 function showApp() {
@@ -1261,8 +1424,10 @@ function heroParts(w) {
 
 async function refresh() {
   let d;
-  try { d = await api("/api/status"); } catch (e) { $("updated").textContent = "connection lost – retrying"; return; }
+  try { d = await api("/api/status"); } catch (e) {
+    $("updated").textContent = "connection lost – retrying"; headerStatus(null); return; }
   $("updated").textContent = "updated " + new Date().toLocaleTimeString();
+  headerStatus(d);
   $("ver").textContent = d.version ? "v" + d.version : "";
   const cl = d.cleanup || {};
   const clHtml = [
@@ -1376,6 +1541,7 @@ function showTab(which) {
   $("tabDash").classList.toggle("on", which === "dash"); $("tabSet").classList.toggle("on", which === "set");
   $("tabAi").classList.toggle("on", which === "ai");
   $("appBtn").classList.toggle("on", ["set", "req", "wiz", "about"].includes(which));   // a menu page is open
+  document.querySelectorAll("[data-hicon]").forEach(b => b.classList.toggle("on", b.dataset.hicon === which));
   if (which === "set") loadSettings();
   if (which === "ai") $("aiQ").focus();
 }

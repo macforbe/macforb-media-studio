@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.35.0 – 2026-12-15
+- **Cookie notice** (EU cookie law) on the first visit, the login page too: macenc has one cookie, needed to stay logged in. Display choices (last Settings page, notifications seen, …) are only saved in the browser after **Accept all**; with **Essential only** they're forgotten when the page closes. **Choose** shows the two kinds. "Cookie settings" in the footer asks again.
+- **Privacy, cookies & terms page** at /privacy, /cookies and /terms (public, linked from the login page and the footer). It says plainly what this app stores (account, login cookie, security logs, what you type into Ask AI) and which services it talks to, lists every cookie and browser-storage key, and gives short terms of use. Fill in who runs it and a contact in **Settings → General → Privacy & terms**.
+- **Footer** on every page: version, About, Requirements, Privacy, Cookies, Terms, Cookie settings, © year and name.
+- **Nicer header**: a live status chip ("2 GPUs encoding · 640 waiting", green pulse, orange when a machine is offline; click for the dashboard), the app menu again as **plain icons on the right** (Settings, Requirements, Setup, About, Log out; the open page's icon is lit), and a thin blue-to-purple line under the bar. On phones it stays on one row (Settings and Log out as icons; the rest in the app menu).
+
 ## 1.34.0 – 2026-12-15
 - **Thumbnails without Radarr/Sonarr** (Settings → Library). Files that Radarr and Sonarr don't know about, or every file if you don't use them, now get a poster too (Plex isn't needed). macenc uses the first that works: artwork next to the file (`<name>-poster.jpg`, `poster.jpg`, `folder.jpg`, `cover.jpg`… in its folder or up to 2 above it), cover art inside the file (MKV attachment, MP4 cover), **TMDB** if you paste a free TMDB key (title and year are guessed from the folder name; the poster plus title, year, overview and rating are saved), or a picture from the video about 10 % in (made on the processor at low priority, never the GPU; HDR is tone-mapped). All episodes of a show share one poster, each title is looked up on TMDB only once, and "nothing found" is tried again after a day.
 - **macenc asks where to keep them.** Until you choose a folder, nothing is saved: the dashboard asks once ("Use this folder", "Use the default (data folder)" or "Not now"), and Settings → Library and the Requirements page have it too. The default is `thumbnails` in the data folder, which move-data includes.
