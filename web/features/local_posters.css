@@ -1,0 +1,8 @@
+/* Thumbnails without Radarr/Sonarr (features/local_posters.py, 1.34.0) */
+.lp-ask { border-color: rgba(10,132,255,.45); }
+.lp-ask .lp-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.lp-ask .lp-row .frow { flex: 1 1 320px; min-width: 0; }
+.lp-ask .lp-row .frow input { flex: 1; min-width: 0; }
+.lp-ask .lp-later { margin-left: auto; }
+.lp-status { margin: 4px 0 10px; }
+.lp-status .lp-err { color: var(--warn); }

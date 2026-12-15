@@ -320,6 +320,9 @@ def poster_query(path):
         query = (f"tv=1&id={item['id']}" if app == "sonarr" else f"id={item['id']}") if item else ""
     except Exception:
         query = ""
+    if not query:                          # 1.34.0: not in Radarr/Sonarr → a feature may have one (features/local_posters.py)
+        query = next((answer for _name, answer in features.run_hook("file_poster", path, core.load_config())
+                      if isinstance(answer, str) and answer and ":" not in answer), "")
     POSTER_CACHE[path] = (time.time(), query)
     return query
 
@@ -1499,6 +1502,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, {"items": [], "error": str(e)})
         if path == "/api/poster":
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            local_route = features.route("GET", "/api/local-poster") if "local" in query else None
+            if local_route:                    # a poster made without Radarr/Sonarr (features/local_posters.py)
+                try:
+                    picture = local_route(query)
+                    return self.send(200, picture.body, picture.content_type, headers=picture.headers)
+                except (ValueError, OSError, subprocess.SubprocessError):
+                    return self.send(404, b"", "image/png")
             app = "sonarr" if query.get("tv", [""])[0] == "1" else "radarr"
             wide = query.get("art", [""])[0] == "fanart"      # wide background picture (1.27.0)
             try:

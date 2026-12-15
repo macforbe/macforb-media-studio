@@ -2,6 +2,11 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.34.0 – 2026-12-15
+- **Thumbnails without Radarr/Sonarr** (Settings → Library). Files that Radarr and Sonarr don't know about, or every file if you don't use them, now get a poster too (Plex isn't needed). macenc uses the first that works: artwork next to the file (`<name>-poster.jpg`, `poster.jpg`, `folder.jpg`, `cover.jpg`… in its folder or up to 2 above it), cover art inside the file (MKV attachment, MP4 cover), **TMDB** if you paste a free TMDB key (title and year are guessed from the folder name; the poster plus title, year, overview and rating are saved), or a picture from the video about 10 % in (made on the processor at low priority, never the GPU; HDR is tone-mapped). All episodes of a show share one poster, each title is looked up on TMDB only once, and "nothing found" is tried again after a day.
+- **macenc asks where to keep them.** Until you choose a folder, nothing is saved: the dashboard asks once ("Use this folder", "Use the default (data folder)" or "Not now"), and Settings → Library and the Requirements page have it too. The default is `thumbnails` in the data folder, which move-data includes.
+- Plug-in system: new hook `file_poster(path, cfg)`; `/api/poster?local=…` is answered by the feature.
+
 ## 1.33.0 – 2026-12-14
 - **Clear On/Off switches.** Keep originals (Settings → Encoding), Before/after pictures (Settings → Encoding) and Quiet hours (Settings → GPUs & machines) now have a big On/Off switch at the top of their card that saves the moment you flip it, with a line saying what that state does (e.g. "Off: the original is deleted as soon as its encode is checked"). The card's other settings are dimmed while it's off. Keep originals is still off unless you turn it on.
 - Plug-in system: a "bool" field with "switch": True (and "on"/"off" texts) is drawn as such a switch.

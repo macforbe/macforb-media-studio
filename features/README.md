@@ -16,6 +16,7 @@ there's no list to edit in `macenc_web.py`, `index.html`, `macenc_core.py` or th
 | `hooks={"keep_original": fn}` | asked before an original is deleted; return where you moved it (`keep_originals.py`) |
 | `hooks={"before_replace": fn}` | called with the encode and the original side by side, just before the swap (`compare.py`) |
 | `hooks={"hold_worker": fn}` | a reason to pause a GPU now, checked every 15 s (`gpu_schedule.py`) |
+| `hooks={"file_poster": fn}` | a poster for a file Radarr/Sonarr have none for: return a query like `local=KEY` for `/api/poster` (`local_posters.py`) |
 | `return Raw(bytes, "image/jpeg")` from a route | a picture or file instead of JSON (`compare.py`, `stats.py`) |
 | `toggle=fn` | the on/off switch of its Requirements line (`toggle={"setting": "<name>", ...}`) |
 
