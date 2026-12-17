@@ -147,7 +147,19 @@ def clean_value(feature, field, value, old_value):
             raise ValueError(f"{feature.title}: {label} must start with http:// or https://")
         return text or field.get("default", "")
     if kind == "select":
-        options = [option[0] if isinstance(option, (list, tuple)) else option for option in field.get("options", [])]
+        def choices(f):
+            for field_of_feature in f.fields:
+                if field_of_feature["key"] == field["key"]:
+                    return [option[0] if isinstance(option, (list, tuple)) else option
+                            for option in field_of_feature.get("options", [])]
+            return []
+        options = choices(feature)
+        if text not in options:
+            # a feature may list its choices only when its file loads; ask the live feature now
+            # (a theme picker offers the user's own uploaded themes, which can appear after start-up)
+            live = all_features().get(feature.name)
+            if live:
+                options = choices(live)
         if text not in options:
             raise ValueError(f"{feature.title}: pick one of the choices for {label}.")
         return text

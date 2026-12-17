@@ -72,6 +72,7 @@ read the file itself; most start with a plain-English docstring.
 | `features/search.py` | Ctrl+K search across titles, pages, settings and actions. |
 | `features/speed.py` | NVENC preset choice (Faster p3 / Balanced p5 / Slowest p7). |
 | `features/stats.py` | Stats page: space saved per folder/GPU/day, forecast, CSV export. |
+| `features/themes.py` | The Themes setting (1.37.0): ten built-in looks + user-uploaded themes (`DATA/themes/`), `/api/themes*` routes. Its CSS is `web/features/themes.css`. |
 | `features/title_quality.py` | Per-title quality choice (Best / Normal / Smaller / Never encode). |
 | `features/README.md` | Template + how-to for adding a new feature. |
 

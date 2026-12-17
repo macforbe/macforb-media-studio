@@ -8,6 +8,8 @@
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/brand/icon-512.png" type="image/png" sizes="512x512">
 <link rel="apple-touch-icon" href="/brand/icon-180.png">
+<!-- Themes (1.37.0): one block of custom properties per look, in features/themes.css -->
+<link rel="stylesheet" href="/features/themes.css">
 <meta name="theme-color" content="#171a21">
 <script>
 /* Cookies & browser storage (1.35.0, EU cookie law). macenc has one cookie, macenc_session (needed to stay logged in,
@@ -16,7 +18,7 @@
    for this page only: localStorage is wrapped here, so the rest of the code (and features/) needs no changes.
    A new key starting with "macenc." is a preference automatically; list it on the legal page (web/features/legal-page.html). */
 const CONSENT_KEY = "macenc.consent";
-const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "macenc.events.popups"];
+const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "macenc.events.popups", "macenc.theme"];
 (() => {
   const proto = Storage.prototype, real = {get: proto.getItem, set: proto.setItem, remove: proto.removeItem};
   const memory = new Map();
@@ -349,6 +351,11 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
   .preset.on { border-color: var(--accent); background: rgba(10,132,255,.12); }
   .preset input { display: none; }
   .days div { flex: 1; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; }
+
+  /* ---- 1.37.0: the "create your own theme" form on the Themes settings card ---- */
+  .tb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+  .tb .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  @media (max-width: 600px) { .tb .two { grid-template-columns: 1fr; } }
 
   /* ---- 1.35.0: header icons, status chip, footer, cookie notice ---- */
   header::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
@@ -1163,6 +1170,47 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
     </dialog>
 <script>
 const $ = id => document.getElementById(id);
+
+// ---- themes (1.37.0) ----
+// The saved choice lives in config.json (Settings → Themes); this browser also remembers it in
+// "macenc.theme" so the login page can use it before logging in. The browser copy wins when both
+// exist. "system" resolves to the light or dark pairing (light / apple-tv) from the OS setting.
+const THEMES = ["apple-tv", "light", "macos", "windows", "linux", "android", "roku", "webos", "vaporwave", "matrix"];
+const isThemeName = name => typeof name === "string" && (THEMES.includes(name) || name.startsWith("custom:"));
+// A custom theme ("custom:<id>") is a JSON file in the data folder: its values become custom
+// properties on <html>, and its simple "css" rules are added under the same selector. The style
+// element is kept so switching themes clears the old one without reloading the page.
+let customThemeStyle = null;
+async function applyCustomTheme(id) {
+  customThemeStyle?.remove(); customThemeStyle = null;
+  document.documentElement.style.cssText = "";          // clear a previous custom theme's values
+  if (!id.startsWith("custom:")) return;
+  let theme = null;
+  try { theme = await (await fetch("/api/theme?id=" + encodeURIComponent(id))).json(); }
+  catch (e) { return; }
+  if (!theme || !theme.values) return;
+  for (const [key, value] of Object.entries(theme.values)) document.documentElement.style.setProperty(key, value);
+  if (theme.css) {
+    customThemeStyle = document.createElement("style");
+    customThemeStyle.textContent = `html[data-theme="${id}"] { ${theme.css} }`;
+    document.head.appendChild(customThemeStyle);
+  }
+}
+function applyTheme(name) {
+  const theme = isThemeName(name) ? name : "apple-tv";
+  const resolved = theme === "system"
+    ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "apple-tv")
+    : theme;
+  if (resolved === "apple-tv") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.dataset.theme = resolved;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content",
+    resolved === "light" ? "#f2f2f7" : "#171a21");
+  if (theme.startsWith("custom:")) applyCustomTheme(theme);
+}
+applyTheme(localStorage.getItem("macenc.theme") || "apple-tv");
+matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => {
+  if ((localStorage.getItem("macenc.theme") || "") === "system") applyTheme("system");
+});
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const gb = b => b == null ? "–" : (b >= 1e12 ? (b/1e12).toFixed(2)+" TB" : (b/1e9).toFixed(1)+" GB");
 const dur = s => s == null ? "–" : `${Math.floor(s/3600)}h ${String(Math.floor(s%3600/60)).padStart(2,"0")}m`;
@@ -1618,12 +1666,109 @@ function renderFeatureSettings() {
       <div class="sw-dim">${f.fields.filter(field => !field.switch).map(field => featureFieldHtml(f, field)).join("")}
       <div><button class="primary" data-feature-save="${esc(f.name)}">Save</button></div></div>`;
     $("setCards").appendChild(card);
+    if (f.name === "themes") themeBuilder(card);       // the "create your own theme" form under the picker
     const page = SECTIONS.find(s => s[0] === f.settings_page) || SECTIONS.find(s => s[0] === "integrations");
     if (!page[3].includes(f.title)) page[3].push(f.title);
   }
   addBrowseButtons($("setCards"));
   showSection(localStorage.getItem("macenc.section") || "library");
 }
+// ---- create your own theme (1.37.0) ----
+// The Themes card gets a form: type the colours (or upload a .json theme file), preview it on the
+// page itself, then save it. Saved themes are checked and stored by features/themes.py in the data
+// folder and appear in the picker above as "<name> (my theme)".
+const THEME_KEYS = ["--bg", "--panel", "--panel2", "--line", "--solid", "--text", "--muted",
+                    "--accent", "--good", "--warn", "--bad", "--radius", "--glass", "--shadow"];
+const THEME_PLACEHOLDERS = {"--bg": "#101014", "--panel": "rgba(255,255,255,.07)", "--panel2": "rgba(255,255,255,.12)",
+  "--line": "rgba(255,255,255,.14)", "--solid": "#16161c", "--text": "#ffffff", "--muted": "#8f8f96",
+  "--accent": "#00a8e0", "--good": "#2fd46f", "--warn": "#ff9f0a", "--bad": "#ff4a3c",
+  "--radius": "12px", "--glass": "blur(16px)", "--shadow": "0 10px 30px rgba(0,0,0,.5)"};
+function themeBuilder(card) {
+  if (card.querySelector(".tb")) return;
+  const box = document.createElement("div");
+  box.className = "tb";
+  box.innerHTML = `<h3 style="margin:14px 0 4px;font-size:13px">Create your own theme</h3>
+    <div class="help">Fill in the colours and shapes you want (only what you type is changed), give it an
+    id and a name, then Save. You can also upload a theme you made elsewhere: a small JSON file with
+    "id", "name", "values" (the settings below) and an optional "css". Uploading with an id that
+    already exists replaces that theme.</div>
+    <div class="tb-grid">${THEME_KEYS.map(k =>
+      `<label>${esc(k)}<input type="text" data-tb="${esc(k)}" placeholder="${esc(THEME_PLACEHOLDERS[k])}"></label>`).join("")}</div>
+    <div class="two" style="margin-top:8px">
+      <label>Id (file name)<input type="text" data-tb-id placeholder="my-look"></label>
+      <label>Name (shown in the picker)<input type="text" data-tb-name placeholder="My look"></label>
+    </div>
+    <label>Extra CSS rules (optional — applied to the whole page, e.g. font-family: monospace;)
+      <input type="text" data-tb-css placeholder="font-family: monospace;"></label>
+    <div class="row gap-s wrap" style="margin-top:8px">
+      <button type="button" data-tb-preview>Preview</button>
+      <button type="button" class="primary" data-tb-save>Save theme</button>
+      <button type="button" data-tb-clear>Back to the saved theme</button>
+      <label class="check" style="margin-left:auto">Upload a theme file<input type="file" accept=".json,application/json" data-tb-file style="display:none"></label>
+    </div>
+    <div class="err" data-tb-msg></div>`;
+  card.appendChild(box);
+  const read = () => {
+    const values = {};
+    box.querySelectorAll("[data-tb]").forEach(i => { if (i.value.trim()) values[i.dataset.tb] = i.value.trim(); });
+    return {id: box.querySelector("[data-tb-id]").value.trim().toLowerCase(),
+            name: box.querySelector("[data-tb-name]").value.trim(),
+            values, css: box.querySelector("[data-tb-css]").value.trim()};
+  };
+  const say = (text, bad) => { const m = box.querySelector("[data-tb-msg]"); m.textContent = text || ""; m.style.color = bad ? "var(--bad)" : "var(--muted)"; };
+  box.querySelector("[data-tb-preview]").onclick = () => {
+    const theme = read();
+    if (!Object.keys(theme.values).length) { say("Type at least one value first.", true); return; }
+    document.documentElement.dataset.theme = "custom-preview";
+    document.documentElement.style.cssText = "";
+    for (const [k, v] of Object.entries(theme.values)) document.documentElement.style.setProperty(k, v);
+    say("Previewing — this is how the page looks. Save to keep it, or \"Back to the saved theme\".");
+  };
+  box.querySelector("[data-tb-clear]").onclick = () => {
+    document.documentElement.style.cssText = "";
+    applyTheme(localStorage.getItem("macenc.theme") || "apple-tv");
+    say("Back to your saved theme.");
+  };
+  box.querySelector("[data-tb-save]").onclick = async e => {
+    const theme = read();
+    try { await busy(e.target, async () => {
+      const r = await api("/api/themes/save", theme);
+      fillThemePicker(r.options); toast(r.message);
+      // keep the picker in step and apply the new theme right away
+      const f = featureList.find(f => f.name === "themes");
+      const select = f && $(featureFieldId(f, f.fields[0]));
+      if (select) { select.value = "custom:" + r.id; }
+      localStorage.setItem("macenc.theme", "custom:" + r.id); applyTheme("custom:" + r.id);
+      say("Saved as \"" + r.name + "\" — it is in the Theme list above.");
+    }); } catch (err) { say(err.message, true); }
+  };
+  box.querySelector("[data-tb-file]").onchange = async e => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      if (file.size > 20000) throw new Error("That file is too big (a theme is small text).");
+      const theme = JSON.parse(await file.text());
+      if (!theme || typeof theme !== "object" || Array.isArray(theme)) throw new Error("The file is not a theme (it must be a JSON object).");
+      // put it in the form so it can be checked and changed before saving
+      box.querySelector("[data-tb-id]").value = theme.id || "";
+      box.querySelector("[data-tb-name]").value = theme.name || "";
+      box.querySelector("[data-tb-css]").value = theme.css || "";
+      box.querySelectorAll("[data-tb]").forEach(i => { i.value = (theme.values || {})[i.dataset.tb] || ""; });
+      say("Loaded \"" + (theme.name || file.name) + "\" into the form — check it, then Save.");
+    } catch (err) { say(err.message || "Couldn't read that file.", true); }
+    e.target.value = "";
+  };
+}
+// Rebuild the Theme picker's choices (after an upload) without reloading the page
+function fillThemePicker(options) {
+  const f = featureList.find(f => f.name === "themes");
+  const field = f && f.fields[0]; if (!field) return;
+  f.fields[0] = {...field, options};
+  const box = $(featureFieldId(f, field)), keep = box?.value;
+  if (box) box.innerHTML = options.map(o => {
+    const [value, text] = Array.isArray(o) ? o : [o, o];
+    return `<option value="${esc(value)}"${value === keep ? " selected" : ""}>${esc(text)}</option>`; }).join("");
+}
+
 function fillFeatureSettings(s) {
   for (const f of featureList.filter(f => f.section)) {
     const values = s[f.section] || {};
@@ -1642,6 +1787,7 @@ document.addEventListener("click", e => {
   const values = Object.fromEntries(f.fields.map(field => {
     const box = $(featureFieldId(f, field));
     return [field.key, field.switch ? box.getAttribute("aria-checked") === "true" : field.type === "bool" ? box.checked : box.value]; }));
+  if (f.name === "themes") { localStorage.setItem("macenc.theme", values.theme); applyTheme(values.theme); }
   busy(b, async () => { const m = (await api("/api/settings", {[f.section]: values})).message; loadSettings(); return m; });
 });
 // A big On/Off switch: shows its state (field.on / field.off say what that means) and dims the card's other settings when off
@@ -2120,6 +2266,10 @@ const folders = id => [...$(id).querySelectorAll("input")].map(i => i.value.trim
 async function loadSettings() {
   try { settings = await api("/api/settings"); } catch (e) { return toast(e.message); }
   const s = settings;
+  if (s.themes && s.themes.theme) {                     // keep this browser in step with the saved choice
+    localStorage.setItem("macenc.theme", s.themes.theme);
+    applyTheme(s.themes.theme);
+  }
   $("fMovies").innerHTML = ""; $("fTv").innerHTML = "";
   s.watch_folders.movies.forEach(f => folderRow("fMovies", f));
   s.watch_folders.tv.forEach(f => folderRow("fTv", f));

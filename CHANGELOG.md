@@ -2,6 +2,24 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.37.0 – 2026-12-17
+- **Themes**: a new setting, Settings → General → **Themes**, changes the look of the whole app on
+  every page and every device. Ten themes ship with it: Apple TV (the current look, still the
+  default), Light (a real light mode), macOS Sonoma, Windows 11, Linux (GNOME), Android 14, Roku,
+  webOS, Vaporwave and Matrix, plus "Follow the system" (light or dark from your operating system).
+  Each theme is one block of CSS custom properties in `web/features/themes.css` — adding a theme
+  later is one CSS block and one line, no other changes.
+- **Create and upload your own themes**: the Themes card has a builder — type the colours and shapes
+  (only what you fill in changes), preview them on the page, then save. Or upload a small JSON theme
+  file (id, name, values, optional simple CSS rules); it is checked (known settings only, safe
+  characters, size limit) and kept in the data folder (`DATA/themes/`, so move-data and backups
+  include it). Your themes appear in the picker as "<name> (my theme)" and can be selected like the
+  built-in ones. New routes: `/api/themes`, `/api/theme`, `/api/themes/save`, `/api/themes/delete`.
+- The choice is saved in config.json (so every device gets the same look) and also remembered in the
+  browser (`macenc.theme`, listed on the cookies page) so the login page matches before you log in.
+- Feature plug-in `features/themes.py`; the settings save code re-checks a feature's list of choices
+  against the live feature, so choices that can change after start-up (like uploaded themes) validate.
+
 ## 1.36.1 – 2026-12-17
 - **Privacy, cookies & terms page rewritten** in a general, operator-neutral voice suitable for a
   public-facing app: no personal wording, and the warranty/liability lines now protect the software's
