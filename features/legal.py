@@ -11,7 +11,7 @@ import html, time
 
 from macenc_features import Feature, Raw
 
-UPDATED = "15 December 2026"          # change when the page's text changes
+UPDATED = "17 December 2026"          # change when the page's text changes
 
 
 def page(query, logged_in, headers):

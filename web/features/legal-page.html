@@ -27,6 +27,7 @@
   nav.jump a.on, nav.jump a:hover { background: #f5f5f7; color: #000; }
   main { max-width: 820px; margin: 0 auto; padding: 18px 20px 60px; display: grid; gap: 20px; }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 22px 26px; scroll-margin-top: 80px; }
+  section[hidden] { display: none; }
   h1 { font-size: 30px; letter-spacing: -.6px; margin: 18px 0 0; text-align: center; }
   .lead { text-align: center; color: var(--muted); margin: 6px 0 0; }
   h2 { font-size: 22px; margin: 0 0 6px; letter-spacing: -.3px; }
@@ -48,71 +49,85 @@
 <body>
 <header><img src="/brand/icon.svg" alt=""><b>macenc</b><a class="back" href="/">{{back}}</a></header>
 <h1>Privacy, cookies &amp; terms</h1>
-<p class="lead">In plain words, for this copy of macenc. Last changed {{updated}}.</p>
-<nav class="jump"><a href="#privacy">Privacy</a><a href="#cookies">Cookies</a><a href="#terms">Terms</a></nav>
+<p class="lead">How this copy of macenc handles data. Last changed {{updated}}.</p>
+<nav class="jump"><a href="#privacy" data-part="privacy">Privacy</a><a href="#cookies" data-part="cookies">Cookies</a><a href="#terms" data-part="terms">Terms</a></nav>
 <main>
-<section id="privacy">
+<section id="privacy" data-section="privacy">
   <h2>Privacy</h2>
-  <p>This macenc is run by <b>{{operator}}</b> on their own computer. {{contact}}</p>
-  <h3>What macenc keeps about you</h3>
+  <p>This instance of macenc is operated by <b>{{operator}}</b> on its own server. {{contact}}</p>
+  <h3>What macenc stores</h3>
   <ul>
-    <li><b>Your account:</b> your username and your password, stored only as a scrambled hash (it can't be read back), and your two-step login secret if you turned that on.</li>
-    <li><b>A login cookie</b> while you're logged in (see Cookies below).</li>
-    <li><b>Security logs:</b> for each visit the time, your IP address, your username, the page asked for, and your browser's name. They're used only to spot and block break-in attempts, kept on this computer, and replaced as they grow (at most about 40 MB each).</li>
-    <li><b>What you type into Ask AI</b> is sent to the AI service set up in Settings (it may run on this network or be an online service), so it can answer.</li>
+    <li><b>Accounts:</b> username and password, stored as a salted hash (not reversible), plus the two-factor secret if enabled.</li>
+    <li><b>A login cookie</b> while signed in (see Cookies).</li>
+    <li><b>Security logs:</b> for each visit, the time, IP address, username, requested page, and browser name. Used only to detect and block failed sign-in attempts, kept on this server, and rotated as they grow (at most about 40 MB each).</li>
+    <li><b>Ask AI input</b> is sent to the AI service configured in Settings (local or online) to produce a reply.</li>
   </ul>
-  <h3>What macenc doesn't do</h3>
+  <h3>What macenc does not do</h3>
   <ul>
-    <li>No ads, no analytics and no tracking. Nothing about you is sold or shared with other companies.</li>
-    <li>Everything is stored on this computer, in macenc's data folder. Posters and pictures come from this server, not from other websites.</li>
-    <li>Links to YouTube or IMDb (trailers, film pages) open those websites only when you click them; they have their own privacy rules.</li>
+    <li>No advertising, analytics, or tracking. Nothing is sold or shared with third parties.</li>
+    <li>All data is stored on this server, in macenc's data folder. Artwork and images are served from this server, not from external websites.</li>
+    <li>Links to external sites (for example YouTube or IMDb) open only on request; their own privacy policies apply.</li>
   </ul>
-  <h3>Other services macenc talks to</h3>
-  <p>Only if {{operator_short}} set them up: Radarr, Sonarr, Plex and Bazarr (usually on the same network), plex.tv for the Plex sign-in, an email server for the daily report, a notification webhook (Discord, ntfy, Home Assistant), and TMDB for posters. They get facts about the film library (titles, file sizes), not about you.</p>
-  <h3>Your rights</h3>
-  <p>You can ask {{operator_short}} what is stored about you, to correct it, or to delete your account and its log lines. Under the EU's GDPR you can also complain to your country's data protection authority.</p>
+  <h3>External services</h3>
+  <p>Only if configured by {{operator_short}}: Radarr, Sonarr, Plex and Bazarr (typically on the same network), plex.tv for Plex sign-in, an email server for reports, a notification webhook (Discord, ntfy, Home Assistant), and TMDB for artwork. These receive library facts (titles, file sizes), not user data.</p>
+  <h3>Rights</h3>
+  <p>Users may request what is stored about them, corrections, or deletion of their account and log entries from {{operator_short}}. Where the EU GDPR applies, a complaint may also be made to the relevant data-protection authority.</p>
 </section>
 
-<section id="cookies">
+<section id="cookies" data-section="cookies">
   <h2>Cookies</h2>
-  <p>macenc uses <b>one cookie</b>, and only to keep you logged in. With your OK it also remembers a few display choices in your browser. There are no cookies from other companies.</p>
+  <p>macenc uses <b>one cookie</b>, solely to maintain the sign-in session. With consent, a few display preferences are also stored in the browser. No third-party cookies are used.</p>
   <table>
     <thead><tr><th>Name</th><th>Kind</th><th>What it's for</th><th>How long</th></tr></thead>
     <tbody>
       <tr><td><code>macenc_session</code></td><td><span class="tag">Needed</span> cookie</td><td>Keeps you logged in. Can't be read by scripts, and is never sent to other websites.</td><td>7 days, or until you log out</td></tr>
-      <tr><td><code>macenc.consent</code></td><td><span class="tag">Needed</span> browser storage</td><td>Remembers your choice on the cookie notice.</td><td>Until you clear your browser</td></tr>
-      <tr><td><code>macenc.section</code></td><td><span class="tag opt">Preference</span> browser storage</td><td>The Settings page you had open last.</td><td>Until you clear it</td></tr>
-      <tr><td><code>macenc.pm</code></td><td><span class="tag opt">Preference</span> browser storage</td><td>The install method you picked on the Requirements page.</td><td>Until you clear it</td></tr>
-      <tr><td><code>macenc.events.seen</code></td><td><span class="tag opt">Preference</span> browser storage</td><td>Which notifications (the bell) you've already seen.</td><td>Until you clear it</td></tr>
-      <tr><td><code>macenc.events.popups</code></td><td><span class="tag opt">Preference</span> browser storage</td><td>Whether you turned on browser pop-ups.</td><td>Until you clear it</td></tr>
+      <tr><td><code>macenc.consent</code></td><td><span class="tag">Needed</span> browser storage</td><td>Records the cookie-notice choice.</td><td>Until browser data is cleared</td></tr>
+      <tr><td><code>macenc.section</code></td><td><span class="tag opt">Preference</span> browser storage</td><td>The last Settings page opened.</td><td>Until cleared</td></tr>
+      <tr><td><code>macenc.pm</code></td><td><span class="tag opt">Preference</span> browser storage</td><td>The install method selected on the Requirements page.</td><td>Until cleared</td></tr>
+      <tr><td><code>macenc.events.seen</code></td><td><span class="tag opt">Preference</span> browser storage</td><td>Which notifications have been seen.</td><td>Until cleared</td></tr>
+      <tr><td><code>macenc.events.popups</code></td><td><span class="tag opt">Preference</span> browser storage</td><td>Whether browser pop-ups are enabled.</td><td>Until cleared</td></tr>
     </tbody>
   </table>
-  <p>If you choose <b>Essential only</b>, the preferences are kept only until you close the page. You can change your choice at any time:</p>
+  <p>With <b>Essential only</b>, preferences are kept only until the page is closed. The choice can be changed at any time:</p>
   <p><button type="button" id="again">Cookie settings</button></p>
 </section>
 
-<section id="terms">
+<section id="terms" data-section="terms">
   <h2>Terms of use</h2>
   <ul>
-    <li><b>Private service.</b> This dashboard is for the people {{operator_short}} gives a login to. Don't share your login.</li>
-    <li><b>What it does.</b> macenc re-encodes video files to make them smaller and replaces the original once the new file has passed its checks. Unless "Keep originals" is on in Settings, the original is then deleted. Keep backups of anything you couldn't download again.</li>
-    <li><b>Your media.</b> Only use it for files you're allowed to have and copy.</li>
-    <li><b>Fair use.</b> Don't try to get around the login, overload the server, or change settings you weren't asked to.</li>
-    <li><b>No guarantee.</b> macenc is provided as it is, without any warranty. {{operator}} isn't liable for lost files or downtime.</li>
-    <li><b>Changes.</b> These terms can change; the date at the top shows the last change.</li>
+    <li><b>Access.</b> This dashboard is available to users granted a login by {{operator_short}}. Logins are personal and should not be shared.</li>
+    <li><b>Function.</b> macenc re-encodes video files to reduce size and replaces the original once the new file passes its checks. Unless "Keep originals" is enabled in Settings, the original is then removed. Backups of irreplaceable files are recommended.</li>
+    <li><b>Media.</b> Users should provide only files they are entitled to hold and copy.</li>
+    <li><b>Use.</b> Do not bypass the login, overload the server, or alter settings beyond those provided.</li>
+    <li><b>Warranty.</b> The software is provided "as is", without warranty of any kind, to the extent permitted by law. {{operator}} is not liable for lost files or downtime.</li>
+    <li><b>Changes.</b> These terms may change; the date above shows the last change.</li>
   </ul>
   {{rules}}
-  <p class="muted">This page is a plain-language summary of how this app works, not legal advice.</p>
+  <p class="muted">macenc is open-source software. This page describes how this instance works; it is not legal advice.</p>
 </section>
 </main>
 <footer>macenc {{version}} · © {{year}} {{operator}}</footer>
 <script>
-  // Open at the part the address asks for (/privacy, /cookies, /terms or #…)
-  const part = location.hash.slice(1) || location.pathname.slice(1);
-  const links = [...document.querySelectorAll("nav.jump a")];
-  const mark = id => links.forEach(a => a.classList.toggle("on", a.hash === "#" + id));
-  if (document.getElementById(part)) { document.getElementById(part).scrollIntoView(); mark(part); } else mark("privacy");
-  links.forEach(a => a.addEventListener("click", () => mark(a.hash.slice(1))));
+  // Tabs: show only the section the address asks for (/privacy, /cookies, /terms or #…)
+  const parts = ["privacy", "cookies", "terms"];
+  const sections = [...document.querySelectorAll("section[data-section]")];
+  const tabs = [...document.querySelectorAll("nav.jump a")];
+  const show = part => {
+    const id = parts.includes(part) ? part : "privacy";
+    sections.forEach(s => s.hidden = s.dataset.section !== id);
+    tabs.forEach(a => {
+      const on = a.dataset.part === id;
+      a.classList.toggle("on", on);
+      a.setAttribute("aria-current", on ? "page" : "false");
+    });
+    if (id !== "privacy") history.replaceState(null, "", "/" + id);
+    else history.replaceState(null, "", location.pathname);
+    window.scrollTo(0, 0);
+  };
+  const fromAddress = () => show(location.hash.slice(1) || location.pathname.slice(1));
+  tabs.forEach(a => a.addEventListener("click", e => { e.preventDefault(); show(a.dataset.part); }));
+  window.addEventListener("hashchange", fromAddress);
+  fromAddress();
   // "Cookie settings": forget the choice, so the dashboard asks again
   document.getElementById("again").onclick = () => { localStorage.removeItem("macenc.consent"); location.href = "/"; };
 </script>

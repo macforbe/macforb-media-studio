@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.36.1 – 2026-12-17
+- **Privacy, cookies & terms page rewritten** in a general, operator-neutral voice suitable for a
+  public-facing app: no personal wording, and the warranty/liability lines now protect the software's
+  authors as well as the operator ("as is", open-source). The top tabs now work as real tabs: only the
+  section you click is shown (/privacy, /cookies, /terms), instead of one long page with jump links.
+
 ## 1.36.0 – 2026-12-17
 - **Documentation folder** `docs/`: a developer's map of the codebase written from the code at
   1.35.0 — `README.md` (index), `architecture.md` (how the parts fit together), `code-map.md`
