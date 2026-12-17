@@ -2,6 +2,23 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.38.0 – 2026-12-17
+- **Re-encode detection** (Settings → Encoding → **Re-encode detection**): files that look like they
+  were already encoded — a previous macenc encode or a low-quality remux — are reported instead of
+  being encoded a second time. check.py's "already small" rule compares a file's TOTAL bitrate with a
+  target and misses those; this measures the file's **bits per pixel** (its own width, height and frame
+  rate), which gives them away: a 1080p encode lands near 0.03–0.06 bits/pixel where a good remux is
+  0.08 or more. It also reads the encoder name a file carries in its own metadata (x265, x264,
+  HandBrake, macenc, a crf=/cq tag — a studio remux names none) and its bytes per second of runtime,
+  which only ever backs up the other two. Thresholds per resolution, with a deliberate grey zone:
+  4K 0.030/0.055, 1080p 0.045/0.080, 720p 0.060/0.100, SD 0.050/0.090 bits/pixel — below the first
+  line is "already encoded", between the lines is "may already be encoded", above is left alone.
+- What happens is a choice (default: **warn only**, the reason is written to encode.log and shown on
+  the title's page while the file is still encoded). "Skip" drops a file only when two signals agree;
+  everything in the grey zone is reported, never skipped. Files macenc can't measure (no duration, no
+  frame rate, a probe that failed) are left to the normal rules.
+- Feature plug-in `features/reencode_check.py`, using the existing "exclude" hook — no other file changed.
+
 ## 1.37.0 – 2026-12-17
 - **Themes**: a new setting, Settings → General → **Themes**, changes the look of the whole app on
   every page and every device. Ten themes ship with it: Apple TV (the current look, still the
