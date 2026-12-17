@@ -1,5 +1,7 @@
 # macenc — GPU re-encoder for a home media library
 
+> Developer docs (architecture, code map, development workflow): [docs/](docs/README.md)
+
 macenc makes a movie and TV library take far less disk space without changing what you see.
 It re-encodes large files to HEVC (H.265) on NVIDIA GPUs, keeps the resolution, HDR and the
 English/original-language audio, checks every result, and only then replaces the original.

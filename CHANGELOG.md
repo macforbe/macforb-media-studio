@@ -2,6 +2,13 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.36.0 – 2026-12-17
+- **Documentation folder** `docs/`: a developer's map of the codebase written from the code at
+  1.35.0 — `README.md` (index), `architecture.md` (how the parts fit together), `code-map.md`
+  (every file and its job) and `development.md` (testing, releasing, the rules that bite).
+  No behaviour change; the shared AI notes (`macforbe/ai-agent-notes`, folder `macenc/`) remain
+  the source of truth for the must-follow rules and operations.
+
 ## 1.35.0 – 2026-12-15
 - **Cookie notice** (EU cookie law) on the first visit, the login page too: macenc has one cookie, needed to stay logged in. Display choices (last Settings page, notifications seen, …) are only saved in the browser after **Accept all**; with **Essential only** they're forgotten when the page closes. **Choose** shows the two kinds. "Cookie settings" in the footer asks again.
 - **Privacy, cookies & terms page** at /privacy, /cookies and /terms (public, linked from the login page and the footer). It says plainly what this app stores (account, login cookie, security logs, what you type into Ask AI) and which services it talks to, lists every cookie and browser-storage key, and gives short terms of use. Fill in who runs it and a contact in **Settings → General → Privacy & terms**.

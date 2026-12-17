@@ -45,7 +45,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.35.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.36.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
