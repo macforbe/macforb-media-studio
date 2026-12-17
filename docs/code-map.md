@@ -68,6 +68,7 @@ read the file itself; most start with a plain-English docstring.
 | `features/legal.py` | Public /privacy, /cookies, /terms pages. |
 | `features/local_posters.py` | Posters without Radarr/Sonarr: local artwork, MKV/MP4 covers, TMDB, or a frame from the video. |
 | `features/new.py` | The "New" tab: recently added movies/shows. |
+| `features/reencode_check.py` | Re-encode detection (1.38.0): bits per pixel + the encoder name in the file's metadata + bytes per second of runtime, through the "exclude" hook. Warn-only by default. |
 | `features/plex_schedule.py` | When Plex analyses new files (default 2–7 am, one at a time). |
 | `features/search.py` | Ctrl+K search across titles, pages, settings and actions. |
 | `features/speed.py` | NVENC preset choice (Faster p3 / Balanced p5 / Slowest p7). |
