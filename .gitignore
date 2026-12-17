@@ -11,6 +11,9 @@
 /systemd/*
 !/README.md
 !/CHANGELOG.md
+!/docs/
+/docs/*
+!/docs/*.md
 !/install.sh
 !/uninstall.sh
 !/make-release.sh
