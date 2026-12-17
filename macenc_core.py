@@ -45,7 +45,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.37.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.37.1"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -980,12 +980,13 @@ def full_rescan(progress=None):
       - new files worth encoding go to the backlog (candidates.tsv)
       - files we encoded that have changed since (Radarr/Sonarr replaced them) go to the queue
       - backlog files that changed are checked again
+      - backlog lines for files we already encoded are dropped (1.37.1)
     progress(dict) is called as it goes. Returns a summary dict."""
     cfg = load_config()
     done, skipped = read_done(), read_skipped()
     cands = {item["path"]: item for item in read_candidates()}
     summary = {"files": 0, "checked": 0, "new_backlog": 0, "requeued": 0, "dropped": 0,
-               "missing_backlog": 0, "started": time.time()}
+               "stale_backlog": 0, "missing_backlog": 0, "started": time.time()}
     report = progress or (lambda s: None)
     con = db()
     try:
@@ -1007,15 +1008,21 @@ def full_rescan(progress=None):
             if path in done:
                 con.execute("INSERT OR IGNORE INTO files VALUES(?,?,?,?,?)",   # remembered, so a later delete is noticed
                             (path, info.st_size, info.st_mtime, "done", time.time()))
+                if path in cands:
+                    drop.add(path)                      # 1.37.1: we encoded it, so it is not a candidate any more
+                    summary["stale_backlog"] += 1
                 if info.st_size != done[path][1]:          # not our encode any more
                     summary["requeued"] += add_to_queue(con, path, "changed")
                 continue
             if path in skipped:
                 continue
             last_seen = known.get(path)
+            # 1.37.1: a file is only "unchanged since last look" when its size AND time still match what was
+            # recorded. The old check also skipped anything already marked backlog, which froze the list:
+            # after an encode the file is smaller, but its recorded row still said "backlog", so it was
+            # never looked at again and stayed in candidates.tsv for ever.
             if last_seen and last_seen[0] == info.st_size and abs((last_seen[1] or 0) - info.st_mtime) < 1:
-                if path in cands or last_seen[2] != "backlog":
-                    continue                          # unchanged since last look
+                continue                              # nothing about it changed: leave it alone
             verdict = probe_verdict(path)
             summary["checked"] += 1
             con.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)",
@@ -1030,7 +1037,7 @@ def full_rescan(progress=None):
         summary["missing_backlog"] = sum(1 for item in cands if not os.path.exists(item) and item not in done and item not in gone)
         if new_lines or drop:
             keep = [line for line in CANDIDATES.read_text(errors="replace").splitlines()
-                    if line.split("\t")[-1] not in drop]
+                    if line.split("\t")[-1] not in drop]      # 1.37.1: also clears lines for files we encoded
             temp_file = CANDIDATES.with_suffix(".tmp")
             temp_file.write_text("\n".join(keep + new_lines) + "\n")
             temp_file.replace(CANDIDATES)
@@ -1271,7 +1278,8 @@ def main(argv):
         if cfg["scan"].get("daily_rescan", True) and time.time() - last_full > 23 * 3600:
             summary = full_rescan()
             log_line(f"Daily full rescan: {summary['files']} files, {summary['new_backlog']} added to the backlog, "
-                     f"{summary['requeued']} changed files queued, {summary['dropped']} dropped from the backlog")
+                     f"{summary['requeued']} changed files queued, {summary['dropped']} dropped from the backlog "
+                     f"({summary.get('stale_backlog', 0)} of them already encoded)")
             if cfg["encode"].get("audio_only", True):      # and look for files that only need their audio shrunk
                 import audio_shrink
                 checked, found = audio_shrink.survey()
@@ -1286,7 +1294,8 @@ def main(argv):
     elif cmd == "rescan":
         summary = full_rescan(lambda summary: print(f"  {summary.get('files')}/{summary.get('total', '?')} files", end="\r", flush=True))
         print(f"\nFull rescan: {summary['files']} files, {summary['checked']} checked, {summary['new_backlog']} added to the backlog, "
-              f"{summary['requeued']} changed files queued, {summary['dropped']} dropped from the backlog.")
+              f"{summary['requeued']} changed files queued, {summary['dropped']} dropped from the backlog "
+              f"({summary.get('stale_backlog', 0)} of them already encoded).")
     elif cmd == "plex-refresh":
         try:
             msg = plex_refresh(argv[2])
