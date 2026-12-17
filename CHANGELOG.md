@@ -2,6 +2,17 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.37.1 – 2026-12-17
+- **The full rescan no longer freezes the backlog.** A file was only checked again when its size and
+  time differed from the last record *and* it wasn't already marked as a backlog candidate — so once a
+  file had been encoded (smaller now, but still marked "backlog") it was never looked at again and its
+  line stayed in `candidates.tsv` for ever. The daily rescans reported "0 checked" while 1,362 encoded
+  files sat in the backlog list. Now a file is left alone only when its size *and* time still match,
+  and a backlog line is dropped as soon as the file is one macenc has already encoded (the rescan
+  reports how many: "N dropped from the backlog (M of them already encoded)", also on the Settings page).
+  Nothing is encoded differently and no file is deleted: this only tidies the list. On this install the
+  next full rescan clears 1,463 stale lines and leaves the 2 files genuinely still to do.
+
 ## 1.37.0 – 2026-12-17
 - **Themes**: a new setting, Settings → General → **Themes**, changes the look of the whole app on
   every page and every device. Ten themes ship with it: Apple TV (the current look, still the

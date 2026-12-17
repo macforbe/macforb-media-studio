@@ -664,7 +664,7 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
           <button id="scanQuick">Scan now</button>
           <button id="scanFull">Full rescan</button>
         </div>
-        <div class="help">Full rescan: checks every file in every watch folder. New files worth shrinking go to the backlog, files that are different from what we encoded (replaced, upgraded or worse) go back into the queue, and backlog files that got replaced by a small copy are dropped. The hourly scan also runs one by itself once a day, which is how files deleted or renamed outside macenc leave the backlog. It takes a few seconds; only new or changed files are checked again.</div>
+        <div class="help">Full rescan: checks every file in every watch folder. New files worth shrinking go to the backlog, files that are different from what we encoded (replaced, upgraded or worse) go back into the queue, and backlog lines are dropped when the file is gone, was replaced by a small copy, or is one we already encoded. The hourly scan also runs one by itself once a day, which is how files deleted or renamed outside macenc leave the backlog. It takes a few seconds; only new or changed files are checked again.</div>
         <div id="scanInfo" class="small"></div>
       </div>
       <div class="card set">
@@ -2339,6 +2339,7 @@ function renderScanInfo(live) {
   let html = `Last quick scan: ${when(s.last_scan)}<br>Last full rescan: ${when(s.last_full_rescan)}`;
   const sum = s.last_full_rescan_summary;
   if (sum) html += ` – ${sum.files} files, ${sum.new_backlog} added to backlog, ${sum.requeued} changed files queued, ${sum.dropped} dropped` +
+    (sum.stale_backlog ? ` (${sum.stale_backlog} already encoded)` : "") +
     (sum.vanished != null ? `, ${(sum.deleted || []).length} deleted outside macenc, ${sum.replaced || 0} replaced` : "") +
     (sum.cleanup_held ? `<br><span class="err">${esc(sum.cleanup_held)}</span>` : "");
   if (r.running) html += `<br><span class="ok">Full rescan running: ${r.files || 0} / ${r.total ?? "…"} files, ${r.checked || 0} checked, ${r.new_backlog || 0} new, ${r.requeued || 0} requeued</span>`;
