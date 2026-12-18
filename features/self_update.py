@@ -369,10 +369,14 @@ def update_to(version=None, force=False):
     if version_parts(wanted) < version_parts(current_version()) and not force:
         raise ValueError(f"Going back from {current_version()} to {wanted}: press it again to confirm "
                          f"(the older version keeps everything in your data folder).")
+    before = current_version()               # what is here now, for the record that undoes this
     ok, output = git("checkout", "--quiet", f"v{wanted}")
     if not ok:
         raise ValueError(f"Could not move to version {wanted}: " + (output or "unknown error"))
     now = current_version()
+    # Written BEFORE the restart, so a version that cannot come up is put back by the next start
+    # (see check_survived). A clone is put back with git, which is exact.
+    remember_pending(now, before, [], "", how="git")
     core.log_line(f"Update: macenc moved to version {now} (from the {wanted} release) by the About page")
     restart_soon(f"Updating to version {now}…")
     return {"message": f"Updating to version {now}. The dashboard restarts in a moment; your data, "
@@ -491,15 +495,16 @@ def swap_in(folder, version):
     return moved, kept_from
 
 
-def remember_pending(version, was, moved, kept_from):
+def remember_pending(version, was, moved, kept_from, how="tarball"):
     """Write down that an update is about to restart the dashboard (1.40.1).
 
     This is the part that makes an update survivable: the record is on disk before the restart, so if
     the new version never comes up, the next start can read it and put the old files back. `was` is the
-    version being replaced and `moved` lists the files that were set aside.
+    version being replaced, `moved` lists the files that were set aside, and `how` says whether this
+    install is a git clone (put back with git) or an unzipped copy (put back from kept copies).
     """
     payload = {"version": version, "was": was, "moved": list(moved), "at": time.time(),
-               "starts": 0, "kept": str(kept_from)}
+               "starts": 0, "kept": str(kept_from), "how": how}
     (core.DATA / PENDING).write_text(json.dumps(payload, indent=1))
     return payload
 
@@ -520,15 +525,25 @@ def pending():
 
 
 def undo_pending():
-    """Put the files back that the last tarball update replaced. Returns what it did, or None.
+    """Put back what the last update did. Returns what it did, or None.
 
     Called when this version of macenc starts and finds a record that was never cleared: the update
     replaced the program files and then the dashboard failed to come up on them. Nothing of the user's
-    is touched — only the files listed in the record, moved back from <data>/.macenc-update/<version>/.
+    is touched — only the files the update itself replaced.
+
+    A git clone is put back with git, which is exact: `git checkout <the version it was on>`. An
+    unzipped copy has no history to fall back on, so its kept copies under <data>/.macenc-update/ are
+    copied back over the files that were replaced.
     """
     record = pending()
     if not record:
         return None
+    was = record.get("was")
+    if record.get("how") == "git" and was and re.fullmatch(r"[0-9]+(\.[0-9]+)*", was):
+        ok, output = git("checkout", "--quiet", f"v{was}")
+        if not ok:
+            return {"record": record, "restored": [], "kept": "", "error": output}
+        return {"record": record, "restored": ["(the whole clone, back to version %s)" % was], "kept": ""}
     kept = Path(record.get("kept") or "")
     restored = []
     if kept.is_dir():
@@ -577,13 +592,21 @@ def check_survived():
     if record.get("up"):
         return None                           # this version has already come up: nothing to undo
     result = undo_pending()
-    if not result or not result["restored"]:
+    if not result:
+        return None
+    if result.get("error"):
+        # Could not put it back (a clone whose git failed, say). Leave the record so it is retried.
+        core.log_line(f"Update to version {record.get('version')} did not come up and could not be "
+                      f"undone: {result['error']}")
+        return (f"The update to version {record.get('version')} did not come up, and putting version "
+                f"{record.get('was')} back did not work either. This install may need attention.")
+    if not result["restored"]:
         forget_pending()                      # nothing to put back: treat the update as done
         return None
     core.log_line(f"Update to version {record.get('version')} did not come up: "
-                  f"{len(result['restored'])} files were put back from version {record.get('was')}")
+                  f"macenc went back to version {record.get('was')}")
     return (f"The update to version {record.get('version')} did not come up, so macenc put itself back "
-            f"to version {record.get('was')}. ({len(result['restored'])} files.)")
+            f"to version {record.get('was')}.")
 
 
 def update_from_tarball(version=None, force=False, where=None):

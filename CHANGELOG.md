@@ -2,6 +2,14 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.40.2 – 2026-12-17
+- **A git clone is now covered by the update safety net too.** 1.40.1 only wrote its record when an
+  install was updated from a release tarball, so a clone — which is most installs, including this one —
+  had no way back if an update left it unable to start. The record now says how the update was made: a
+  clone is put back with `git checkout`, which is exact, and an unzipped copy from the files kept under
+  `<data>/.macenc-update/`. If the put-back itself fails, the record is left in place to be retried and
+  the log says the install may need attention.
+
 ## 1.40.1 – 2026-12-17
 - **An update that cannot start now puts itself back.** Before an update restarts the dashboard it writes
   a record to your data folder naming the version it installed and the files it replaced. A version that
