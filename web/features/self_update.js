@@ -30,6 +30,8 @@
     const auto = s.auto
       ? `<div class="muted small">A new version installs itself when no GPU is busy. Switch it off in Settings → General → Updates.</div>`
       : `<div class="muted small">Checked ${esc(when(s.checked_at))}. Automatic updating is off — a new version waits for you here.</div>`;
+    const from = `<div class="muted small">Looks for updates at <b>${esc(s.repository || "?")}</b>${
+      s.git ? " (this install is a git clone, so it updates from there)" : ""}.</div>`;
     const buttons = [
       `<button data-su="check">Check for updates</button>`,
       newer ? `<button class="primary" data-su="update">Update to ${esc(s.latest)}</button>` : "",
@@ -37,7 +39,7 @@
       `<button data-su="versions">Go back to…</button>`,
       `<button data-su="restart">Restart macenc</button>`,
     ].filter(Boolean).join("");
-    card(`<div class="card set"><h2>Updates</h2>${line}${auto}
+    card(`<div class="card set"><h2>Updates</h2>${line}${auto}${from}
       <div class="btns">${buttons}</div>
       <div id="suOut"></div></div>`);
   }
@@ -58,10 +60,6 @@
     out(`<div class="help">Loading the list of versions…</div>`);
     try {
       const answer = await api("/api/self-update/versions?live=1");
-      if (!answer.git) {
-        out(`<div class="err" style="margin-top:10px">This macenc folder is not a git checkout, so it cannot be moved between versions from here.</div>`);
-        return;
-      }
       const rows = answer.versions.map(v => {
         const label = v.current ? `<b>${esc(v.version)} (this one)</b>`
           : `${esc(v.version)}${v.newer ? " <span class='tag'>newer</span>" : ""}`;
@@ -70,7 +68,8 @@
         return `<div class="row" style="justify-content:space-between;gap:10px;margin-top:6px"><span>${label}</span><span class="btns" style="margin:0">${action}</span></div>`;
       }).join("");
       out(`<div style="margin-top:10px">${rows || `<div class="muted">No versions found.</div>`}</div>
-        <div class="help" style="margin-top:8px">Moving to an older version keeps your data, settings and files: only the macenc program folder changes.</div>`);
+        <div class="help" style="margin-top:8px">Moving to an older version keeps your data, settings and files: only the macenc program folder changes.${
+          answer.git ? "" : " This install was unpacked from a release, so each move downloads that release and replaces the program files."}</div>`);
     } catch (err) { out(`<div class="err" style="margin-top:10px">${esc(err.message)}</div>`); }
   }
 
