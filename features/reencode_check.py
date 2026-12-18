@@ -8,11 +8,15 @@ so no other file changes.
 
 Three signals, in order of how much they can be trusted:
 
-1. An encoder name in the file's own metadata (x265, x264, HandBrake, macenc, a crf=/cq tag). A studio
-   remux has none, so this only fires on files that name their encoder.
+1. An encoder name in the file's own metadata (x265, x264, hevc_nvenc, HandBrake, macenc, a crf=/cq
+   tag). A studio remux names nothing, so a file that DOES name one is a previous encode — which is why
+   this signal is trusted on its own. The one check on it (1.41.0) is how generous the picture data rate
+   is: a file whose bitrate is very high may be a source that was re-wrapped rather than re-encoded, and
+   those pass. NAMED_ENCODER_BPP is that limit, and it is deliberately loose.
 2. Bits per pixel of the video stream, measured with the stream's own width, height and frame rate.
-   Below the "already encoded" line the file is flagged; between the two lines it is only warned about
-   (ambiguous — a great encode and a poor remux overlap there); above, it passes.
+   This is the signal for files that name no encoder. Below the "already encoded" line the file is
+   flagged; between the two lines it is only warned about (ambiguous — a great encode and a poor remux
+   overlap there); above, it passes.
 3. Bytes per second of runtime, which never flags on its own but makes signal 2 confident.
 
 Signals that can't be measured (no duration, no frame rate, a probe that failed) never flag anything:
@@ -36,6 +40,13 @@ BPP_LINES = {
 }
 # Bytes per second of runtime that look small for the resolution (corroboration only, never alone).
 BYTES_PER_SECOND = {"4K": 2_200_000, "1080p": 900_000, "720p": 400_000, "SD": 250_000}
+# A file that NAMES its encoder (x265, hevc_nvenc, a crf= tag, ...) is a previous encode whatever its
+# bitrate says, because a studio remux names nothing. So the only question for those is how generous the
+# picture data rate has to be before it looks like a source that was re-wrapped rather than re-encoded.
+# This is deliberately looser than the "unclear" line above: measured on real files, a 4K NVENC re-encode
+# sits at 0.076-0.085 bits/pixel while a genuine 4K source is well above that, so 0.10 catches the
+# re-encodes without condemning a well-made encode for the crime of carrying a tag.
+NAMED_ENCODER_BPP = {"4K": 0.100, "1080p": 0.130, "720p": 0.150, "SD": 0.140}
 # A file that names one of these in its metadata was made by an encoder, not downloaded as a source.
 ENCODER_NAME = re.compile(r"x26[45]|x265|handbrake|macenc|\bcrf\s*[=:]|\bcq\s*[=:]|nvenc|svt-?av1|libaom", re.I)
 # Codecs a source release uses; hevc/h264 alone prove nothing (studios ship both).
@@ -134,9 +145,16 @@ def judge(path):
     small_for_its_length = (bytes_per_second(info) or 0) < BYTES_PER_SECOND.get(resolution, 0)
     low, unclear = BPP_LINES[resolution]
 
-    if named and (bpp is None or bpp < unclear):
-        # It names its encoder and its picture data rate is not generous: this is an encode.
-        return f"already encoded ({named}, {bpp:.3f} bits/pixel)" if bpp else f"already encoded ({named})", True
+    if named:
+        # It names its encoder, so it is a previous encode — the question is only whether the bitrate
+        # is so generous that this might be a source that was re-wrapped instead. (1.41.0)
+        generous = NAMED_ENCODER_BPP.get(resolution, 0.130)
+        if bpp is None:
+            return f"already encoded ({named}; nothing measurable)", True
+        if bpp < generous:
+            return (f"already encoded ({named}, {bpp:.3f} bits/pixel — an encode is usually under "
+                    f"{generous:.3f})"), True
+        return None, False                          # named, but the picture rate says source
     if bpp is None:
         return None, False                          # nothing measurable: let check.py decide
     if bpp < low:

@@ -2,6 +2,17 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.41.0 – 2026-12-17
+- **Re-encode detection now trusts a file's own encoder tag.** A studio remux names no encoder, so a file
+  that says `x265`, `hevc_nvenc`, `HandBrake`, `macenc` or carries a `crf=`/`cq=` tag is a previous
+  encode — and 1.38.0 let its bitrate veto that verdict, which is why real NVENC re-encodes of 4K films
+  passed untouched. A named encoder is now enough on its own, checked only against how generous the
+  picture data rate is: `NAMED_ENCODER_BPP` (0.100 bits/pixel at 4K, 0.130 at 1080p, 0.150 at 720p,
+  0.140 for SD) is deliberately looser than the "unclear" line, so a well-made encode that happens to
+  carry a tag still passes. Measured on four real files: three 4K NVENC re-encodes at 0.076–0.085
+  bits/pixel are now flagged with confidence; a fourth that names no encoder is correctly left alone.
+- Files that name no encoder are judged exactly as before.
+
 ## 1.40.2 – 2026-12-17
 - **A git clone is now covered by the update safety net too.** 1.40.1 only wrote its record when an
   install was updated from a release tarball, so a clone — which is most installs, including this one —
