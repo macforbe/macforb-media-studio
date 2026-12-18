@@ -2,6 +2,17 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.40.1 – 2026-12-17
+- **An update that cannot start now puts itself back.** Before an update restarts the dashboard it writes
+  a record to your data folder naming the version it installed and the files it replaced. A version that
+  comes up marks that record; once it has come up three times the record is cleared for good. If it never
+  comes up, the record is still there on the next start, and macenc puts the replaced files back from
+  `<data>/.macenc-update/<version>/` before doing anything else and says so in the log. Nothing of yours
+  is touched: only the files the update itself replaced are restored.
+- The Updates card says when a version is still being checked this way.
+- A damaged or missing record is ignored rather than crashing, and a broken `features/` folder no longer
+  stops the dashboard from starting.
+
 ## 1.40.0 – 2026-12-17
 - **Updates without git**: a macenc unpacked from a release tarball can now check for and install updates
   too. GitHub answers over plain HTTPS — no account, no key, no token — so the Updates card works the same

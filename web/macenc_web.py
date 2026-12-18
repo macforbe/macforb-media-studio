@@ -1862,6 +1862,17 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 if __name__ == "__main__":
+    # A self-update writes a record before it restarts this dashboard. If the version it installed
+    # cannot start, the record is still on disk — so look for it first and put the old files back,
+    # rather than running half-updated. (features/self_update.py, 1.40.1)
+    try:
+        import importlib
+        self_update = importlib.import_module("features.self_update")
+        rolled_back = self_update.check_survived()
+        if rolled_back:
+            print(f"macenc: {rolled_back}", flush=True)
+    except Exception:
+        pass                                  # a broken features folder must not stop the dashboard
     port = int(os.environ.get("MACENC_WEB_PORT") or core.load_config()["web"]["port"])
     RUNNING_PORT = port
     threading.Thread(target=mail_scheduler, daemon=True).start()
@@ -1875,4 +1886,10 @@ if __name__ == "__main__":
     features.provide("backlog", ENCODER.backlog)
     threading.Thread(target=features.run_jobs_forever, kwargs={"log": lambda text: print(text, flush=True)}, daemon=True).start()
     print(f"macenc web on http://0.0.0.0:{port}", flush=True)
+    # Reached the end of startup without falling over: this version came up. A pending update record is
+    # only cleared once that has happened often enough (features/self_update.py, 1.40.1).
+    try:
+        importlib.import_module("features.self_update").note_survived()
+    except Exception:
+        pass
     Server(("0.0.0.0", port), Handler).serve_forever()
