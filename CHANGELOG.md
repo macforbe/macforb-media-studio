@@ -2,6 +2,21 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.40.0 – 2026-12-17
+- **Updates without git**: a macenc unpacked from a release tarball can now check for and install updates
+  too. GitHub answers over plain HTTPS — no account, no key, no token — so the Updates card works the same
+  whether the install came from a clone or from a downloaded release. A clone whose remote cannot be reached
+  falls back to GitHub rather than giving up.
+- **Updating an unzipped install** downloads that release's tarball, unpacks it to a temporary folder in
+  your data folder, and checks it before anything is replaced: the version inside must be the one asked for,
+  and `macenc_core.py`, `web/index.html`, `web/macenc_web.py` and `install.sh` must all be there. Only the
+  files a release carries are touched — your `config.json`, the `.tsv` lists, `macenc.db`, logs, keys and
+  themes stay exactly where they are. The files it replaces are kept in `<data>/.macenc-update/<version>/`
+  so the move can be undone.
+- **Where to look for updates** is now a setting (Settings → General → Updates → *Update from this
+  repository*), written as `owner/name`. Left empty it uses the clone this install came from, or the official
+  repository, so a fork can point itself somewhere else. The Updates card shows which repository it uses.
+
 ## 1.39.0 – 2026-12-17
 - **Updates**: an **Updates** card on the About page. **Check for updates** asks the repository for its
   newest release and says plainly whether you are on it; **What's new** shows the changelog entries since

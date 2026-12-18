@@ -71,7 +71,7 @@ read the file itself; most start with a plain-English docstring.
 | `features/reencode_check.py` | Re-encode detection (1.38.0): bits per pixel + the encoder name in the file's metadata + bytes per second of runtime, through the "exclude" hook. Warn-only by default. |
 | `features/plex_schedule.py` | When Plex analyses new files (default 2–7 am, one at a time). |
 | `features/search.py` | Ctrl+K search across titles, pages, settings and actions. |
-| `features/self_update.py` | Updates (1.39.0): the Updates card on the About page — check the repository for a newer version, read what's new, update or go back to an older release, restart. Optional automatic updating, only while no GPU is encoding. |
+| `features/self_update.py` | Updates (1.39.0, 1.40.0): the Updates card on the About page — check the repository for a newer version, read what's new, update or go back to an older release, restart. Optional automatic updating, only while no GPU is encoding. Looks for updates through git when this is a clone, and over plain HTTPS from GitHub otherwise; an unzipped install is updated by downloading the release tarball, checking it and swapping the program files. |
 | `features/speed.py` | NVENC preset choice (Faster p3 / Balanced p5 / Slowest p7). |
 | `features/stats.py` | Stats page: space saved per folder/GPU/day, forecast, CSV export. |
 | `features/themes.py` | The Themes setting (1.37.0): ten built-in looks + user-uploaded themes (`DATA/themes/`), `/api/themes*` routes. Its CSS is `web/features/themes.css`. |

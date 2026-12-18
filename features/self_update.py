@@ -20,17 +20,23 @@ Nothing is downloaded from a web site: this uses git, and the git address is the
 cloned from. If the folder is not a git checkout (an unzipped tarball), the card says so and the
 buttons explain what to do instead.
 """
+import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import macenc_core as core
 from macenc_features import Feature
 
 APP = core.APP                              # this copy's own folder, wherever it is installed
+DEFAULT_REPOSITORY = "macforbe/macforb-media-studio"    # where updates are looked for unless told otherwise
 UNIT = "macenc-web"                      # the dashboard service (install.sh writes it)
 CHECK_EVERY = 6 * 3600                   # the background job's gap: six hours
 LISTED_VERSIONS = 20                     # how many older releases the downgrade list offers
@@ -120,6 +126,76 @@ def local_versions(limit=LISTED_VERSIONS):
     return [(tag, f"v{tag}") for tag in tags[:limit]]
 
 
+# ------------------------------------------------- the same thing over HTTPS ----
+# A macenc that was unpacked from a release tarball has no .git folder, so it cannot ask git for
+# anything. GitHub answers the same question over plain HTTPS — no account, no key, no token — so this
+# is the fallback for those installs (and for a git checkout whose remote is unreachable).
+API = "https://api.github.com/repos/{owner}/{repo}"
+TAG_ARCHIVE = "https://github.com/{owner}/{repo}/archive/refs/tags/v{version}.tar.gz"
+HTTP_TIMEOUT = 60
+
+
+def repository(cfg=None):
+    """"owner/repo" this copy looks for updates at: the setting, or this clone's own remote.
+
+    Read from `git remote -v` when there is a clone, so a private fork keeps working; the setting
+    (Settings → General → Updates) is what a tarball install uses, and what a fork can point elsewhere at.
+    """
+    settings = (cfg or core.load_config()).get("self_update") or {}
+    typed = str(settings.get("repository") or "").strip().strip("/")
+    if typed:
+        typed = re.sub(r"^https?://github\.com/", "", typed).removeprefix("github.com/")
+        if re.fullmatch(r"[\w.-]+/[\w.-]+", typed):
+            return typed
+    ok, output = git("remote", "get-url", "origin")
+    if ok and output:
+        match = re.search(r"github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?\s*$", output.strip())
+        if match:
+            return match.group(1)
+    return DEFAULT_REPOSITORY
+
+
+def http_json(url):
+    """GET one URL and read it as JSON. Returns (data, error text)."""
+    request = urllib.request.Request(url, headers={"User-Agent": "macenc", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as answer:
+            return json.loads(answer.read().decode("utf-8", "replace")), None
+    except urllib.error.HTTPError as error:
+        return None, f"GitHub answered {error.code} ({error.reason})"
+    except (urllib.error.URLError, OSError, ValueError, TimeoutError) as error:
+        return None, str(getattr(error, "reason", error))
+
+
+def https_versions(where=None, limit=LISTED_VERSIONS):
+    """[(version, tag)] of the newest releases on GitHub, newest first. [] when it can't be read.
+
+    Tries the releases first (their notes come along with them) and falls back to the plain tag list,
+    which GitHub serves for every repository whether or not anyone published a release. `where` is
+    "owner/name"; left empty it is worked out from this install's setting or its own clone.
+    """
+    where = where or repository()
+    data, _ = http_json(API.format(owner=where.split("/")[0], repo=where.split("/")[1]) + "/releases?per_page=30")
+    tags = []
+    if isinstance(data, list):
+        for release in data:
+            tag = str((release or {}).get("tag_name") or "").lstrip("v")
+            if re.fullmatch(r"[0-9]+(\.[0-9]+)*", tag):
+                tags.append(tag)
+    if not tags:                                   # no releases published: use the tags
+        data, _ = http_json(API.format(owner=where.split("/")[0], repo=where.split("/")[1]) + "/tags?per_page=30")
+        if isinstance(data, list):
+            tags = [str((tag or {}).get("name") or "").lstrip("v") for tag in data]
+            tags = [tag for tag in tags if re.fullmatch(r"[0-9]+(\.[0-9]+)*", tag)]
+    tags.sort(key=version_parts, reverse=True)
+    return [(tag, f"v{tag}") for tag in tags[:limit]]
+
+
+def https_latest(where=None):
+    versions = https_versions(where, 1)
+    return versions[0][0] if versions else None
+
+
 # ------------------------------------------------------------ reporting ----
 def remember(con, key, value):
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, str(value)))
@@ -154,6 +230,8 @@ def status(force=False):
         "checked_at": float(checked_at) if checked_at else None,
         "last_error": last_error or None,
         "git": is_git_checkout(),
+        "repository": repository(cfg),
+        "source": "git" if is_git_checkout() else "github",
         "busy": workers_encoding(),
     }
 
@@ -166,29 +244,41 @@ def check_now(save=True):
     version = current_version()
     answer = {"version": version, "latest": None, "update_available": False,
               "auto": bool(settings.get("auto", False)), "checked_at": time.time(),
-              "last_error": None, "git": is_git_checkout(), "busy": workers_encoding()}
-    if not answer["git"]:
-        answer["last_error"] = ("This macenc folder is not a git checkout, so it cannot look for updates "
-                                "by itself. Unpack a newer release over it (or clone the repository here).")
-        if save:
-            with core.db() as con:
-                remember(con, MEMORY_KEY + "_at", answer["checked_at"])
-                remember(con, MEMORY_KEY + "_error", answer["last_error"])
-        return answer
-    ok, _ = git("fetch", "--tags", "origin", timeout=180)
-    if not ok:
-        answer["last_error"] = ("Could not reach the repository (no network, or the SSH key for it is "
-                                "not accepted here). Your version is unchanged.")
-    else:
-        latest = remote_version()
-        answer["latest"] = latest
-        answer["update_available"] = bool(latest and version and newest_than(latest, version))
+              "last_error": None, "git": is_git_checkout(), "busy": workers_encoding(),
+              "repository": repository(cfg), "source": "git" if is_git_checkout() else "github"}
+    latest, error = newest_release()
+    answer["latest"] = latest
+    answer["update_available"] = bool(latest and version and newest_than(latest, version))
+    answer["last_error"] = error
     if save:
         with core.db() as con:
             remember(con, MEMORY_KEY, answer["latest"] or "")
             remember(con, MEMORY_KEY + "_at", answer["checked_at"])
             remember(con, MEMORY_KEY + "_error", answer["last_error"] or "")
     return answer
+
+
+def newest_release():
+    """(version or None, error message or None): the newest release, from git first, then GitHub.
+
+    A clone is asked over SSH because that is what it already has credentials for; anything without a
+    clone (an unzipped tarball) asks GitHub over plain HTTPS, and a clone whose remote cannot be
+    reached falls back to HTTPS too rather than giving up.
+    """
+    if is_git_checkout():
+        ok, _ = git("fetch", "--tags", "origin", timeout=180)
+        latest = remote_version() if ok else None
+        if latest:
+            return latest, None
+        latest = https_latest()
+        return latest, None if latest else (
+            "Could not reach the repository (no network, or the SSH key for it is not accepted here). "
+            "Your version is unchanged.")
+    latest = https_latest()
+    if latest:
+        return latest, None
+    return None, ("Could not reach GitHub (no network, or it is blocked here). Your version is "
+                  "unchanged. This install has no git clone, so there is nowhere else to look.")
 
 
 def workers_encoding():
@@ -253,8 +343,8 @@ def update_to(version=None, force=False):
     import macenc_core as core
     import macenc_features as features
     if not is_git_checkout():
-        raise ValueError("This folder is not a git checkout, so macenc cannot update itself here. "
-                         "Unpack a newer release over it instead.")
+        # An unzipped install: take its release from GitHub over HTTPS instead.
+        return update_from_tarball(version, force, repository())
     # Only macenc's own files can get in the way of a checkout: a feature you added is an extra file,
     # so moving version leaves it alone. Anything else you edited here is refused, never overwritten.
     ok, output = git("status", "--porcelain", "--", ".", ":(exclude)features", ":(exclude)web/features")
@@ -263,7 +353,7 @@ def update_to(version=None, force=False):
     if output.strip():
         raise ValueError("These files have been changed here, so an update would overwrite them:\n"
                          + "\n".join(output.strip().splitlines()[:10]))
-    wanted = version or remote_version()
+    wanted = version or remote_version() or https_latest()
     if not wanted:
         raise ValueError("The repository has no releases listed, so there is nothing to update to.")
     if not re.fullmatch(r"[0-9]+(\.[0-9]+)*", wanted):
@@ -300,6 +390,132 @@ def restart_soon(message, delay=1.5):
     return message
 
 
+# ------------------------------------------- installing from a tarball (1.40.0) ----
+# An install with no .git folder cannot be moved between versions with git, so the release is
+# downloaded to a temporary folder, checked, and swapped in. The old program files are kept beside
+# the new ones until the dashboard has come back up on the new version; if it does not, they go back.
+KEPT = ".macenc-update"                     # lives in the data folder, never inside the program folder
+
+
+def download_release(version, where=None):
+    """Download one release tarball to a temporary folder and unpack it. Returns (folder, error).
+
+    The tarball GitHub serves for a tag has one top folder ("<repo>-<version>/"); that is what is
+    returned. Nothing is written into this install yet.
+    """
+    name = where or repository()
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", name):
+        return None, f"{name!r} is not a repository written as owner/name"
+    owner, repo = name.split("/")[:2]
+    url = TAG_ARCHIVE.format(owner=owner, repo=repo, version=version)
+    stage = Path(tempfile.mkdtemp(prefix="macenc-update-", dir=str(core.DATA)))
+    archive = stage / f"macenc-{version}.tar.gz"
+    request = urllib.request.Request(url, headers={"User-Agent": "macenc"})
+    try:
+        with urllib.request.urlopen(request, timeout=300) as answer, open(archive, "wb") as target:
+            shutil.copyfileobj(answer, target)
+    except (urllib.error.URLError, OSError, TimeoutError) as error:
+        shutil.rmtree(stage, ignore_errors=True)
+        return None, f"could not download the release: {getattr(error, 'reason', error)}"
+    try:
+        subprocess.run(["tar", "-xzf", str(archive), "-C", str(stage)], check=True,
+                       capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as error:
+        shutil.rmtree(stage, ignore_errors=True)
+        return None, f"could not unpack the release: {error}"
+    folders = [path for path in stage.iterdir() if path.is_dir()]
+    if len(folders) != 1:
+        shutil.rmtree(stage, ignore_errors=True)
+        return None, "the release archive did not unpack to one folder"
+    return folders[0], None
+
+
+def check_release(folder, version):
+    """Is what was downloaded actually this version of macenc? Raises ValueError in plain English."""
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)*", version or ""):
+        raise ValueError(f"{version!r} is not a version macenc recognises (expected something like 1.40.0).")
+    core_file = folder / "macenc_core.py"
+    if not core_file.is_file():
+        raise ValueError("The download did not contain macenc_core.py, so it is not a macenc release.")
+    text = core_file.read_text(errors="replace")
+    match = VERSION_IN_FILE.search(text)
+    if not match:
+        raise ValueError("The download has no version line, so it cannot be checked.")
+    if match.group(1) != version:
+        raise ValueError(f"The download says version {match.group(1)}, but {version} was asked for.")
+    for needed in ("web/index.html", "web/macenc_web.py", "install.sh"):
+        if not (folder / needed).is_file():
+            raise ValueError(f"The download is missing {needed}, so it is not a whole macenc release.")
+    return match.group(1)
+
+
+def swap_in(folder, version):
+    """Move this install's program files aside and put the downloaded ones in their place.
+
+    Only files the release carries are touched, so anything you keep beside macenc (your own notes,
+    .bak files, a hand-made script) is left exactly where it is. The old copies are kept in
+    <data>/.macenc-update/<version>/ so the update can be undone.
+    """
+    carried = sorted({str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file()})
+    kept_from = core.DATA / KEPT / version
+    kept_from.mkdir(parents=True, exist_ok=True)
+    moved = []
+    for name in carried:
+        old = APP / name
+        if not old.is_file():
+            continue
+        destination = kept_from / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(old), str(destination))
+        moved.append(name)
+    try:
+        for name in carried:
+            source, target = folder / name, APP / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            os.chmod(target, os.stat(source).st_mode)
+    except OSError:
+        for name in moved:                       # put back what we moved, then give up
+            standing = APP / name
+            if not standing.exists():
+                shutil.move(str(kept_from / name), str(standing))
+        raise
+    return moved, kept_from
+
+
+def update_from_tarball(version=None, force=False, where=None):
+    """Install `version` over this install by downloading its release. Returns the page's message."""
+    version = version or https_latest(where)
+    if not version:
+        raise ValueError("GitHub could not be reached, so there is no newer version to install.")
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)*", version):
+        raise ValueError(f"{version!r} is not a version macenc recognises (expected something like 1.40.0).")
+    if version_parts(version) < version_parts(current_version()) and not force:
+        raise ValueError(f"Going back from {current_version()} to {version}: press it again to confirm "
+                         f"(the older version keeps everything in your data folder).")
+    folder, error = download_release(version, where)
+    if not folder:
+        raise ValueError(f"Could not get version {version}: {error}")
+    try:
+        check_release(folder, version)
+        moved, kept_from = swap_in(folder, version)
+    except ValueError as error_text:
+        shutil.rmtree(folder.parent, ignore_errors=True)
+        raise ValueError(str(error_text))
+    except OSError as error_text:
+        shutil.rmtree(folder.parent, ignore_errors=True)
+        raise ValueError(f"Could not put version {version} in place: {error_text}")
+    shutil.rmtree(folder.parent, ignore_errors=True)
+    (core.DATA / KEPT).mkdir(parents=True, exist_ok=True)
+    (core.DATA / KEPT / "last").write_text(version + "\n")
+    core.log_line(f"Update: macenc moved to version {version} from its release tarball "
+                  f"({len(moved)} files replaced; the old ones are kept in {kept_from})")
+    restart_soon(f"Updating to version {version}…", delay=4)
+    return {"message": f"Updating to version {version}. The dashboard restarts in a moment; your data, "
+                       f"settings and running encodes are untouched, and the previous version is kept "
+                       f"so you can go back to it.", "version": version, "restarting": True}
+
+
 # ------------------------------------------------------------ background ----
 def every_six_hours():
     """The job: look for a newer version; install it only when the switch is on."""
@@ -322,15 +538,23 @@ def every_six_hours():
 
 
 def save_updates(body):
-    """POST /api/self-update/save: the automatic-update switch."""
+    """POST /api/self-update/save: which repository to update from, and the automatic switch."""
     import macenc_core as core
     cfg = core.load_config()
-    value = bool((body or {}).get("auto", False))
-    cfg.setdefault("self_update", {})["auto"] = value
+    settings = cfg.setdefault("self_update", {})
+    if "auto" in (body or {}):
+        settings["auto"] = bool(body["auto"])
+    if "repository" in (body or {}):
+        typed = str(body.get("repository") or "").strip().strip("/")
+        typed = re.sub(r"^https?://github\.com/", "", typed).removeprefix("github.com/")
+        if typed and not re.fullmatch(r"[\w.-]+/[\w.-]+", typed):
+            raise ValueError("Write the repository as owner/name, for example macforbe/macforb-media-studio.")
+        settings["repository"] = typed
     core.save_config(cfg)
-    core.log_line(f"Updates: installing a new version automatically is {'on' if value else 'off'}")
-    return {"message": f"{'A new version will install itself when no GPU is busy.' if value else 'A new version will wait for you to press Update.'}",
-            "auto": value}
+    core.log_line(f"Updates: repository {settings.get('repository') or '(this clone or the official one)'}; "
+                  f"installing a new version automatically is {'on' if settings.get('auto') else 'off'}")
+    return {"message": f"{'A new version will install itself when no GPU is busy.' if settings.get('auto') else 'A new version will wait for you to press Update.'}",
+            "auto": bool(settings.get("auto", False)), "repository": settings.get("repository") or ""}
 
 
 def api_status(query):
@@ -368,11 +592,17 @@ def api_versions(query):
     import macenc_core as core
     cfg = core.load_config()
     version = current_version()
-    # what this copy can already see without the network, then the remote's list if it answers
+    # what this copy can already see without the network (its own git history), then GitHub's list
     known = local_versions()
     online = {}
-    if is_git_checkout() and str((query or {}).get("live", [""])[0]).lower() in ("1", "true", "yes"):
-        online = dict(remote_versions())
+    live = str((query or {}).get("live", [""])[0]).lower() in ("1", "true", "yes")
+    if live:
+        if is_git_checkout():
+            online.update(dict(remote_versions()))
+        try:
+            online.update(dict(https_versions()))      # works with or without a clone
+        except Exception:
+            pass
     listed = []
     for tag, name in (known or []):
         listed.append({"version": tag, "tag": name, "newer": newest_than(tag, version),
@@ -395,6 +625,9 @@ FEATURE = Feature(
                  "no GPU is busy. An older release can be put back the same way."),
     settings="self_update", defaults={"auto": False},
     fields=[
+        {"key": "repository", "type": "text", "label": "Update from this repository",
+         "help": "Where this copy looks for newer versions, written as owner/name. Left empty it uses the "
+                 "clone it came from, or the official macenc repository."},
         {"key": "auto", "type": "bool", "label": "Update automatically", "switch": True,
          "on": "On: a new version installs itself when no GPU is encoding (the dashboard restarts after the current file).",
          "off": "Off: a new version is only reported. You install it yourself from the About page."},
