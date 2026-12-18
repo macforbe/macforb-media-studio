@@ -2,6 +2,22 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.39.0 – 2026-12-17
+- **Updates**: an **Updates** card on the About page. **Check for updates** asks the repository for its
+  newest release and says plainly whether you are on it; **What's new** shows the changelog entries since
+  your version; **Update** installs the newest one and the dashboard restarts itself; **Go back to…**
+  lists the last 20 releases so you can move to an older one (going back asks you to press it twice,
+  and only the program folder changes — your data, settings, lists and files stay put).
+  **Restart macenc** restarts without changing anything.
+- **Automatic updating is a switch, off by default** (Settings → General → Updates). With it on, a check
+  that finds a newer version installs it *only when no GPU is encoding*, so a restart never interrupts a
+  file mid-encode; otherwise a new version simply waits for you on the About page. Checks run every six
+  hours in the background and never hold the database open while git works.
+- Feature plug-in `features/self_update.py` with its page code in `web/features/self_update.js`, plus one
+  mount point in `index.html`. It uses the git checkout macenc is installed from: if the folder is not a
+  checkout (an unzipped tarball) the card says so instead of failing, and if you have edited macenc's own
+  files an update is refused rather than overwriting them.
+
 ## 1.38.0 – 2026-12-17
 - **Re-encode detection** (Settings → Encoding → **Re-encode detection**): files that look like they
   were already encoded — a previous macenc encode or a low-quality remux — are reported instead of
