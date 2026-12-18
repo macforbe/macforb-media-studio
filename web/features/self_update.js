@@ -30,6 +30,10 @@
     const auto = s.auto
       ? `<div class="muted small">A new version installs itself when no GPU is busy. Switch it off in Settings → General → Updates.</div>`
       : `<div class="muted small">Checked ${esc(when(s.checked_at))}. Automatic updating is off — a new version waits for you here.</div>`;
+    // an update whose survival is still being checked (1.40.1): macenc undoes it if it fails to come up
+    const record = s.update_record ? `<div class="muted small">Version ${esc(s.update_record.version)}
+      was installed over ${esc(s.update_record.was || "?")} and is still being checked — if macenc cannot
+      start on it, it puts the old version back by itself.</div>` : "";
     const from = `<div class="muted small">Looks for updates at <b>${esc(s.repository || "?")}</b>${
       s.git ? " (this install is a git clone, so it updates from there)" : ""}.</div>`;
     const buttons = [
@@ -39,7 +43,7 @@
       `<button data-su="versions">Go back to…</button>`,
       `<button data-su="restart">Restart macenc</button>`,
     ].filter(Boolean).join("");
-    card(`<div class="card set"><h2>Updates</h2>${line}${auto}${from}
+    card(`<div class="card set"><h2>Updates</h2>${line}${auto}${record}${from}
       <div class="btns">${buttons}</div>
       <div id="suOut"></div></div>`);
   }

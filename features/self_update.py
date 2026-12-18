@@ -16,9 +16,11 @@ Updating only happens when you ask for it, unless the "update automatically" swi
 default, Settings → General → Updates). With it on, a check that finds a newer version installs it
 after the current file finishes — never in the middle of one, because the dashboard restarts.
 
-Nothing is downloaded from a web site: this uses git, and the git address is the one this copy was
-cloned from. If the folder is not a git checkout (an unzipped tarball), the card says so and the
-buttons explain what to do instead.
+Where the updates come from depends on how macenc was installed. A git clone is updated with git, over
+the address it was cloned from. An install unpacked from a release asks GitHub over plain HTTPS — no
+account, no key — and is updated by downloading that release's tarball, checking it, and replacing the
+program files. Either way the version you were on is kept, and if an update cannot start, macenc puts
+it back by itself the next time it starts.
 """
 import json
 import os
@@ -45,6 +47,10 @@ VERSION_IN_FILE = re.compile(r'^VERSION = "([0-9][0-9.]*)"', re.M)   # ^ means "
 # What a check or an update last did. Kept in the database so a restart of the dashboard does not
 # lose it, and so the background job and the buttons agree on what was seen.
 MEMORY_KEY = "self_update"
+# A tarball update is recorded here before it restarts the dashboard, and cleared once the new version
+# has come up. If the dashboard dies instead, the record is still here and the next start undoes it.
+PENDING = "pending-update.json"           # inside the data folder
+STARTS_BEFORE_SURE = 3                    # a version that survives this many starts is accepted
 
 
 # ----------------------------------------------------------------- git ----
@@ -233,6 +239,7 @@ def status(force=False):
         "repository": repository(cfg),
         "source": "git" if is_git_checkout() else "github",
         "busy": workers_encoding(),
+        "update_record": pending(),          # 1.40.1: an update whose survival is still being checked
     }
 
 
@@ -245,7 +252,8 @@ def check_now(save=True):
     answer = {"version": version, "latest": None, "update_available": False,
               "auto": bool(settings.get("auto", False)), "checked_at": time.time(),
               "last_error": None, "git": is_git_checkout(), "busy": workers_encoding(),
-              "repository": repository(cfg), "source": "git" if is_git_checkout() else "github"}
+              "repository": repository(cfg), "source": "git" if is_git_checkout() else "github",
+              "update_record": pending()}
     latest, error = newest_release()
     answer["latest"] = latest
     answer["update_available"] = bool(latest and version and newest_than(latest, version))
@@ -483,6 +491,101 @@ def swap_in(folder, version):
     return moved, kept_from
 
 
+def remember_pending(version, was, moved, kept_from):
+    """Write down that an update is about to restart the dashboard (1.40.1).
+
+    This is the part that makes an update survivable: the record is on disk before the restart, so if
+    the new version never comes up, the next start can read it and put the old files back. `was` is the
+    version being replaced and `moved` lists the files that were set aside.
+    """
+    payload = {"version": version, "was": was, "moved": list(moved), "at": time.time(),
+               "starts": 0, "kept": str(kept_from)}
+    (core.DATA / PENDING).write_text(json.dumps(payload, indent=1))
+    return payload
+
+
+def forget_pending():
+    try:
+        (core.DATA / PENDING).unlink()
+    except OSError:
+        pass
+
+
+def pending():
+    """What the last tarball update recorded, or None. A damaged record is treated as nothing."""
+    try:
+        return json.loads((core.DATA / PENDING).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def undo_pending():
+    """Put the files back that the last tarball update replaced. Returns what it did, or None.
+
+    Called when this version of macenc starts and finds a record that was never cleared: the update
+    replaced the program files and then the dashboard failed to come up on them. Nothing of the user's
+    is touched — only the files listed in the record, moved back from <data>/.macenc-update/<version>/.
+    """
+    record = pending()
+    if not record:
+        return None
+    kept = Path(record.get("kept") or "")
+    restored = []
+    if kept.is_dir():
+        for name in record.get("moved") or []:
+            old, standing = kept / name, APP / name
+            if not old.is_file():
+                continue
+            standing.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(old, standing)
+            restored.append(name)
+    return {"record": record, "restored": restored, "kept": str(kept)}
+
+
+def note_survived():
+    """Called by a healthy dashboard to say the version it is running came up. (1.40.1)
+
+    The first time this runs for a pending record it only marks it as having come up once, so a version
+    that breaks on a later start can still be undone. It is cleared after the version has come up
+    STARTS_BEFORE_SURE times, which is taken as good enough.
+    """
+    record = pending()
+    if not record:
+        return None
+    record["starts"] = int(record.get("starts") or 0) + 1
+    record["up"] = True
+    if record["starts"] >= STARTS_BEFORE_SURE:
+        forget_pending()                      # this version has come up enough times
+        return None
+    (core.DATA / PENDING).write_text(json.dumps(record, indent=1))
+    return None
+
+
+def check_survived():
+    """Run when the dashboard starts. Undoes the last update if it did not survive. (1.40.1)
+
+    An update writes a record and restarts the dashboard. If the new version cannot start at all the
+    record is still on disk, so the first thing a start does is look for it and put the old files back.
+    The record is kept until the new version has come up STARTS_BEFORE_SURE times (see note_survived),
+    so an update that starts fine but breaks later can still be undone.
+
+    Returns a plain-English message when it undid something, for the log.
+    """
+    record = pending()
+    if not record:
+        return None
+    if record.get("up"):
+        return None                           # this version has already come up: nothing to undo
+    result = undo_pending()
+    if not result or not result["restored"]:
+        forget_pending()                      # nothing to put back: treat the update as done
+        return None
+    core.log_line(f"Update to version {record.get('version')} did not come up: "
+                  f"{len(result['restored'])} files were put back from version {record.get('was')}")
+    return (f"The update to version {record.get('version')} did not come up, so macenc put itself back "
+            f"to version {record.get('was')}. ({len(result['restored'])} files.)")
+
+
 def update_from_tarball(version=None, force=False, where=None):
     """Install `version` over this install by downloading its release. Returns the page's message."""
     version = version or https_latest(where)
@@ -493,6 +596,7 @@ def update_from_tarball(version=None, force=False, where=None):
     if version_parts(version) < version_parts(current_version()) and not force:
         raise ValueError(f"Going back from {current_version()} to {version}: press it again to confirm "
                          f"(the older version keeps everything in your data folder).")
+    before = current_version()               # what is here now, for the record that undoes this
     folder, error = download_release(version, where)
     if not folder:
         raise ValueError(f"Could not get version {version}: {error}")
@@ -508,6 +612,9 @@ def update_from_tarball(version=None, force=False, where=None):
     shutil.rmtree(folder.parent, ignore_errors=True)
     (core.DATA / KEPT).mkdir(parents=True, exist_ok=True)
     (core.DATA / KEPT / "last").write_text(version + "\n")
+    # Written BEFORE the restart: if this version cannot come up, the next start reads it and puts the
+    # old files back (see check_survived). Without it a bad update would leave macenc broken.
+    remember_pending(version, before, moved, kept_from)
     core.log_line(f"Update: macenc moved to version {version} from its release tarball "
                   f"({len(moved)} files replaced; the old ones are kept in {kept_from})")
     restart_soon(f"Updating to version {version}…", delay=4)
