@@ -45,7 +45,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.41.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.41.1"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -1229,7 +1229,7 @@ def send_mail(subject, body, cfg=None):
     """Send one email with the daily-mail settings (Settings → Notifications). Raises on failure."""
     import smtplib, ssl
     from email.message import EmailMessage
-    mail = (cfg or core.load_config())["mail"]
+    mail = (cfg or load_config())["mail"]
     if not mail["host"] or not mail["to"]:
         raise ValueError("Fill in the mail server and the 'send to' address first.")
     message = EmailMessage()
