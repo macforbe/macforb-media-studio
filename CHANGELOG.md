@@ -2,6 +2,15 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.42.0 – 2026-12-19
+- **The Privacy, Cookies and Terms pages now name the maker: Macforb Studio AI Development (info@macforbe.com).**
+  They read the same on every install, so someone who downloads macenc has finished pages with nothing to fill in.
+  They say plainly that macenc runs on the owner's own computer and that Macforb Studio AI Development receives
+  none of its data; people with a login ask the person who gave it to them about their account and logs.
+- Settings → General no longer has the *Privacy & terms* card (who runs this copy, how to reach you, house rules).
+  Anything already typed there is simply no longer shown. The footer's © line names Macforb Studio AI Development.
+- The Terms no longer call macenc open-source software, because it has no open-source licence yet.
+
 ## 1.41.1 – 2026-12-19
 - **Settings → Notifications → Test works again.** It stopped with `NameError: name 'core' is not defined`:
   when the email code moved into `macenc_core.py` in 1.26.0, one line kept calling `core.load_config()`,

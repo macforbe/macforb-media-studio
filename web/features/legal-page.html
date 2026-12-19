@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Privacy, cookies &amp; terms – macenc</title>
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
-<!-- Filled in by features/legal.py: the double-brace parts come from Settings → General → Privacy & terms. -->
+<!-- Filled in by features/legal.py (the parts in double braces). The same text on every install. -->
 <style>
   :root { color-scheme: dark; --bg: #050608; --panel: rgba(255,255,255,.055); --line: rgba(255,255,255,.09);
     --text: #f5f5f7; --muted: #98989f; --accent: #0a84ff; }
@@ -49,12 +49,14 @@
 <body>
 <header><img src="/brand/icon.svg" alt=""><b>macenc</b><a class="back" href="/">{{back}}</a></header>
 <h1>Privacy, cookies &amp; terms</h1>
-<p class="lead">How this copy of macenc handles data. Last changed {{updated}}.</p>
+<p class="lead">How macenc handles data. Last changed {{updated}}.</p>
 <nav class="jump"><a href="#privacy" data-part="privacy">Privacy</a><a href="#cookies" data-part="cookies">Cookies</a><a href="#terms" data-part="terms">Terms</a></nav>
 <main>
 <section id="privacy" data-section="privacy">
   <h2>Privacy</h2>
-  <p>This instance of macenc is operated by <b>{{operator}}</b> on its own server. {{contact}}</p>
+  <p>macenc is made by <b>{{maker}}</b>. It runs entirely on the computer of the person who installed it, and everything it
+  stores stays on that computer: {{maker}} does not receive, see or keep any of it.
+  Questions about macenc or this page: <a href="mailto:{{email}}">{{email}}</a>.</p>
   <h3>What macenc stores</h3>
   <ul>
     <li><b>Accounts:</b> username and password, stored as a salted hash (not reversible), plus the two-factor secret if enabled.</li>
@@ -69,9 +71,10 @@
     <li>Links to external sites (for example YouTube or IMDb) open only on request; their own privacy policies apply.</li>
   </ul>
   <h3>External services</h3>
-  <p>Only if configured by {{operator_short}}: Radarr, Sonarr, Plex and Bazarr (typically on the same network), plex.tv for Plex sign-in, an email server for reports, a notification webhook (Discord, ntfy, Home Assistant), and TMDB for artwork. These receive library facts (titles, file sizes), not user data.</p>
+  <p>Only if they are set up in Settings: Radarr, Sonarr, Plex and Bazarr (typically on the same network), plex.tv for Plex sign-in, an email server for reports, a notification webhook (Discord, ntfy, Home Assistant), and TMDB for artwork. These receive library facts (titles, file sizes), not user data.</p>
   <h3>Rights</h3>
-  <p>Users may request what is stored about them, corrections, or deletion of their account and log entries from {{operator_short}}. Where the EU GDPR applies, a complaint may also be made to the relevant data-protection authority.</p>
+  <p>Your account and log entries are kept on this dashboard's own computer, so ask the person who gave you your login to see,
+  correct or delete them. {{maker}} holds no data about you. Where the EU GDPR applies, a complaint may also be made to the relevant data-protection authority.</p>
 </section>
 
 <section id="cookies" data-section="cookies">
@@ -96,18 +99,17 @@
 <section id="terms" data-section="terms">
   <h2>Terms of use</h2>
   <ul>
-    <li><b>Access.</b> This dashboard is available to users granted a login by {{operator_short}}. Logins are personal and should not be shared.</li>
+    <li><b>Access.</b> This dashboard is available to the people its owner has given a login. Logins are personal and should not be shared.</li>
     <li><b>Function.</b> macenc re-encodes video files to reduce size and replaces the original once the new file passes its checks. Unless "Keep originals" is enabled in Settings, the original is then removed. Backups of irreplaceable files are recommended.</li>
     <li><b>Media.</b> Users should provide only files they are entitled to hold and copy.</li>
     <li><b>Use.</b> Do not bypass the login, overload the server, or alter settings beyond those provided.</li>
-    <li><b>Warranty.</b> The software is provided "as is", without warranty of any kind, to the extent permitted by law. {{operator}} is not liable for lost files or downtime.</li>
+    <li><b>Warranty.</b> The software is provided "as is", without warranty of any kind, to the extent permitted by law. Neither {{maker}} nor the owner of this dashboard is liable for lost files or downtime.</li>
     <li><b>Changes.</b> These terms may change; the date above shows the last change.</li>
   </ul>
-  {{rules}}
-  <p class="muted">macenc is open-source software. This page describes how this instance works; it is not legal advice.</p>
+  <p class="muted">macenc is made by {{maker}} (<a href="mailto:{{email}}">{{email}}</a>). This page describes how macenc works; it is not legal advice.</p>
 </section>
 </main>
-<footer>macenc {{version}} · © {{year}} {{operator}}</footer>
+<footer>macenc {{version}} · © {{year}} {{maker}}</footer>
 <script>
   // Tabs: show only the section the address asks for (/privacy, /cookies, /terms or #…)
   const parts = ["privacy", "cookies", "terms"];
