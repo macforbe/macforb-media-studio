@@ -22,12 +22,16 @@ The dashboard's **Requirements** page (or `python3 macenc_requirements.py`) chec
 your PC and shows the install command for anything missing.
 
 ## Install
+Anyone can install macenc on their own Linux PC: it's free, under the [MIT License](LICENSE).
+Get it with git (macenc can then update itself from its About page) or as a release file:
 ```bash
-tar xf macenc-*.tar.gz        # or copy the folder anywhere you like
+git clone https://github.com/macforbe/macforb-media-studio.git macenc   # or: tar xf macenc-*.tar.gz
 cd macenc
 ./install.sh                  # checks requirements, installs the services, starts the dashboard
 ```
-Options: `--port 8095` (dashboard port), `--check` (only check requirements), `--no-start`.
+The installer sets macenc up for the Linux user who runs it: that user's own background services (systemd user
+services) and the `mediaenc` command in `~/.local/bin`. It needs no root password and changes nothing for other users.
+Options: `--port 8095` (dashboard port), `--check` (only check requirements), `--no-start`, `--data DIR` (where settings and data go).
 To keep encoding while you're logged out: `sudo loginctl enable-linger $USER`.
 
 Open the address it prints (e.g. `http://192.168.1.10:8095`). The **first visit creates your
@@ -134,5 +138,9 @@ Replace the program files with the new version and run `./install.sh` again. Wit
 before 1.26.0), keep `config.json`, `macenc.db`, the `.tsv` files, `web/auth.json` and `keys/`. `./uninstall.sh` stops and removes the
 services and leaves your data. Version history: `CHANGELOG.md` (also on the About page).
 
+## License
+macenc is free, open-source software under the [MIT License](LICENSE): anyone may use, copy, change and share it,
+as long as the copyright notice and the licence go along with it. It comes with no warranty.
+
 ---
-© 2026 macforb. All rights reserved. Created by Claude, an AI model made by Anthropic.
+© 2026 Macforb Studio AI Development · info@macforbe.com. Created by Claude, an AI model made by Anthropic.

@@ -9,7 +9,10 @@ Every change raises the version: big features raise the middle number, fixes the
   none of its data; people with a login ask the person who gave it to them about their account and logs.
 - Settings → General no longer has the *Privacy & terms* card (who runs this copy, how to reach you, house rules).
   Anything already typed there is simply no longer shown. The footer's © line names Macforb Studio AI Development.
-- The Terms no longer call macenc open-source software, because it has no open-source licence yet.
+- **macenc is now free, open-source software under the MIT License** (© 2026 Macforb Studio AI Development). The new
+  `LICENSE` file ships in every release; the README, the About page, the installer and the Terms say so. The README's
+  Install section now says anyone can install it, how to get it with git, and that the installer only sets it up for
+  the user who runs it (no root). The About page shows "This copy is run by …" only when a name is set in Settings → General.
 
 ## 1.41.1 – 2026-12-19
 - **Settings → Notifications → Test works again.** It stopped with `NameError: name 'core' is not defined`:

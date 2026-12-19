@@ -1111,8 +1111,9 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
         </ul>
       </div>
       <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
-        <div>© 2026 <span id="aOwner"></span>. All rights reserved.</div>
-        <div class="muted small" style="margin-top:4px">Created by Claude, an AI model made by Anthropic, working with <span id="aOwner2"></span>.</div>
+        <div>© 2026 Macforb Studio AI Development · <a href="mailto:info@macforbe.com">info@macforbe.com</a></div>
+        <div class="muted small" style="margin-top:4px">Free, open-source software under the MIT License (the LICENSE file in macenc's folder). Created by Claude, an AI model made by Anthropic.</div>
+        <div class="muted small hidden" id="aRunBy" style="margin-top:4px"></div>
       </div>
       <div id="suUpdates"></div>
       <details style="margin-top:14px"><summary>Version history</summary><pre class="cmd" id="aLog" style="white-space:pre-wrap"></pre></details>
@@ -2224,7 +2225,7 @@ $("mvPager").addEventListener("click", e => { const b = e.target.closest("[data-
 $("tabAbout").onclick = () => showTab("about");
 async function loadAbout() {
   try { const a = await api("/api/about"); $("aVer").textContent = "version " + a.version;
-    $("aOwner").textContent = a.owner || "the owner of this macenc"; $("aOwner2").textContent = a.owner || "its owner"; $("aLog").textContent = a.changelog; } catch (e) { toast(e.message); }
+    $("aRunBy").textContent = a.owner ? `This copy is run by ${a.owner}.` : ""; $("aRunBy").classList.toggle("hidden", !a.owner); $("aLog").textContent = a.changelog; } catch (e) { toast(e.message); }
 }
 $("tabDash").onclick = () => showTab("dash");
 $("tabSet").onclick = () => showTab("set");
