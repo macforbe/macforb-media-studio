@@ -2,6 +2,13 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.41.1 – 2026-12-19
+- **Settings → Notifications → Test works again.** It stopped with `NameError: name 'core' is not defined`:
+  when the email code moved into `macenc_core.py` in 1.26.0, one line kept calling `core.load_config()`,
+  a name that only exists in the dashboard's code. The test button is the one caller that doesn't hand
+  its settings in, so it was the only thing that hit the line; the daily report and the heat alerts
+  were sending normally.
+
 ## 1.41.0 – 2026-12-17
 - **Re-encode detection now trusts a file's own encoder tag.** A studio remux names no encoder, so a file
   that says `x265`, `hevc_nvenc`, `HandBrake`, `macenc` or carries a `crf=`/`cq=` tag is a previous
