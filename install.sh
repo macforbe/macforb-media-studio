@@ -1,5 +1,7 @@
 #!/bin/bash
-# macenc installer: run it as your normal user (not root) from the unpacked macenc folder.
+# macenc installer: run it as your normal user (not root) from the unpacked or cloned macenc folder.
+# It installs macenc for that user only (systemd user services, ~/.local/bin/mediaenc); no root needed.
+# macenc © 2026 Macforb Studio AI Development, free under the MIT License (see LICENSE).
 #   ./install.sh               check requirements, install the services, start the dashboard
 #   ./install.sh --port 8095   choose the dashboard port (default 8095)
 #   ./install.sh --check       only check the requirements

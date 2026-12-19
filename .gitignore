@@ -10,6 +10,7 @@
 !/systemd/
 /systemd/*
 !/README.md
+!/LICENSE
 !/CHANGELOG.md
 !/docs/
 /docs/*

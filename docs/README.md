@@ -1,6 +1,6 @@
 # macenc documentation
 
-Detailed documentation for the macenc codebase. The top-level `README.md` is the user-facing
+Detailed documentation for the macenc codebase (MIT License, © 2026 Macforb Studio AI Development: see `LICENSE`). The top-level `README.md` is the user-facing
 intro (what it does, how to install); these pages go deeper for developers and for AI agents.
 
 | Page | What's in it |
