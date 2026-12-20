@@ -746,9 +746,11 @@ def pick(worker, list_file=None, audio_ok=False):
     cfg = load_config()
     claimed = claimed_paths()
     # The Music scan writes while it walks the folders, so this read can meet a locked database.
-    # Waiting is the whole answer: pick() is called every 30 seconds and the scan finishes, so a
-    # longer timeout turns "database is locked" crashes into a pick a moment later. (1.43.1)
-    con = db(busy_timeout=60)          # wait for the Music scan's write instead of failing
+    # Waiting is the whole answer: pick() runs every 30 seconds and the scan finishes, so waiting
+    # turns a "database is locked" crash into a pick a moment later. (1.43.1)
+    # The connection is closed in a finally, because returning from inside the try used to leave
+    # the queue row undeleted and the connection open — an encoded file stayed queued. (1.43.1)
+    con = db(busy_timeout=60)
     try:
         import_inbox(con)
         now = time.time()
@@ -758,8 +760,15 @@ def pick(worker, list_file=None, audio_ok=False):
             try:
                 if now - os.stat(path).st_mtime < SETTLE_SECONDS:
                     continue                          # still being written/imported: leave it for later
+            except FileNotFoundError:
+                # The file is gone. An encoded music file is the usual reason: the Opus replace()
+                # moved the source aside, so the queue row can never be encoded again. Drop the row
+                # here — encode.sh sees an empty pick and stops asking for it. Leaving the row in
+                # place meant the queue stayed full of finished files and the encoder idled. (1.43.1)
+                con.execute("DELETE FROM queue WHERE id=?", (queue_id,))
+                continue
             except OSError:
-                pass                                  # missing: encode.sh logs and drops it
+                continue                              # unreadable: leave it, another pass can try
             if waiting_for_season(path, added, cfg):
                 continue                              # more of this season is still arriving: do it all together
             con.execute("DELETE FROM queue WHERE id=?", (queue_id,))
@@ -770,27 +779,25 @@ def pick(worker, list_file=None, audio_ok=False):
             if audio_ok and MUSIC_EXT.search(path):
                 return f"MUSIC\t{path}"               # a music file (features/music.py): Opus on the CPU
             return f"QUEUE\t{path}"
-        con.close()                        # done with the queue; the backlog is a plain file
-    except Exception:
-        con.close()                        # a locked database or a bad row: close it, let the caller retry
-        raise
-    if list_file and Path(list_file).resolve() != CANDIDATES.resolve():
-        items = [item for item in read_candidates(list_file) if item["path"] not in claimed]
-    else:
-        items = backlog(cfg, with_claimed=False)
-    queued = {entry["file"] for entry in queue_items()}
-    for item in items:
-        if item["path"] in queued or not os.path.isfile(item["path"]):
-            continue
-        if audio_ok and MUSIC_EXT.search(item["path"]):
-            return f"MUSIC\t{item['path']}"             # music backlog (features/music.py): Opus on the CPU
-        return f"BACKLOG\t{item['res']}\t{item['hdr']}\t{item['kbps']}\t{item['path']}"
-    # The video backlog is done: shrink the audio of files whose video is already small
-    if audio_ok and cfg["encode"].get("audio_only", True):
-        import audio_shrink
-        for item in audio_shrink.candidates():
-            if item["path"] not in claimed and item["path"] not in queued:
-                return f"AUDIO\t{item['path']}"
+        if list_file and Path(list_file).resolve() != CANDIDATES.resolve():
+            items = [item for item in read_candidates(list_file) if item["path"] not in claimed]
+        else:
+            items = backlog(cfg, with_claimed=False)
+        queued = {entry["file"] for entry in queue_items()}
+        for item in items:
+            if item["path"] in queued or not os.path.isfile(item["path"]):
+                continue
+            if audio_ok and MUSIC_EXT.search(item["path"]):
+                return f"MUSIC\t{item['path']}"             # music backlog (features/music.py): Opus on the CPU
+            return f"BACKLOG\t{item['res']}\t{item['hdr']}\t{item['kbps']}\t{item['path']}"
+        # The video backlog is done: shrink the audio of files whose video is already small
+        if audio_ok and cfg["encode"].get("audio_only", True):
+            import audio_shrink
+            for item in audio_shrink.candidates():
+                if item["path"] not in claimed and item["path"] not in queued:
+                    return f"AUDIO\t{item['path']}"
+    finally:
+        con.close()                        # closes on every path, including the returns above
     return ""
 
 

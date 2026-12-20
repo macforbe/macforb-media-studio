@@ -59,6 +59,11 @@ RMT_ENV=""; [ -n "$GPU_UUID" ] && RMT_ENV="CUDA_VISIBLE_DEVICES=$GPU_UUID "
 
 # ---- stop handling --------------------------------------------------------
 STOPREQ=0; FFPID=""; CRITICAL=0
+# A wait we can be interrupted out of, so a stop request is noticed right away instead of at the
+# top of the next loop pass. (1.43.1) An idle worker used to sit in `sleep 30 & wait` and a busy
+# one in `flock`, and neither saw STOPREQ until it finished waiting — with TimeoutStopSec=30min a
+# restart could hang for half an hour. Sleeping in a loop of short waits makes the signal land.
+nap() { local left=${1:-30}; while [ "$left" -gt 0 ] && [ "$STOPREQ" != 1 ]; do sleep 1; left=$((left-1)); done; }
 on_term() {
   STOPREQ=1
   if [ "$CRITICAL" = 0 ] && [ -n "$FFPID" ]; then
@@ -157,7 +162,7 @@ wait_online() {  # remote worker: block (interruptibly) until $MACHINE answers
     [ "$STOPREQ" = 1 ] && return 1
     [ "$OFFLINE_LOGGED" = 0 ] && { log "$MACHINE not reachable – retrying every 5 min"; OFFLINE_LOGGED=1; }
     touch "$WSTATE/offline"
-    sleep 300 & FFPID=$!; wait "$FFPID"; FFPID=""
+    nap 300                                  # interruptible: a stop request ends the wait at once
   done
   [ "$OFFLINE_LOGGED" = 1 ] && log "$MACHINE reachable again"
   OFFLINE_LOGGED=0; rm -f "$WSTATE/offline"
@@ -197,7 +202,10 @@ next_item_locked() {
       # a music file from the music folders (features/music.py): re-encode the whole file to Opus.
       # Always on a local worker: there is no audio GPU encoder, so a remote machine wouldn't help.
       # (SRC is still the previous file's value here, so log the one just picked)
-      [ "$KIND" = local ] || { log "MUSIC waits for a local worker: ${out#MUSIC$'\t'}"; sleep 60 & wait $!; continue; }
+      # There is no audio GPU encoder, so a remote machine would be offered a file it cannot do and
+      # would ask for it again every 60 seconds forever. It has nothing else to do with music either,
+      # so leave the queue to the local workers instead of spinning. (1.43.1)
+      [ "$KIND" = local ] || { continue; }
       SRC=${out#MUSIC$'\t'}
       [ -f "$SRC" ] || { log "MUSIC skip (file not found): $SRC"; continue; }
       try_claim "$SRC" || { log "MUSIC skip (another worker is on it): $SRC"; continue; }
@@ -238,8 +246,17 @@ next_item_locked() {
   return 1
 }
 next_item() {  # only one worker at a time takes from the queue/backlog
-  local rc
-  exec 4> "$STATE/pick.lock"; flock 4
+  local rc tries=0
+  # (1.43.1) `flock 4` blocked here until the OTHER worker released the lock, so a stop request was
+  # not noticed and a restart could hang for TimeoutStopSec. Waiting in nap() instead lets a stop end
+  # the wait at once; the tries cap keeps a contended lock from spinning indefinitely.
+  exec 4> "$STATE/pick.lock"
+  until flock -n 4; do
+    if [ "$STOPREQ" = 1 ]; then exec 4>&-; return 1; fi
+    tries=$((tries + 1))
+    [ "$tries" -ge 900 ] && { exec 4>&-; return 1; }   # 30 min: give up rather than spin forever
+    nap 2
+  done
   next_item_locked; rc=$?
   exec 4>&-
   return $rc
@@ -270,7 +287,7 @@ while true; do
     [ "$IDLE_LOGGED" = 0 ] && { log "Backlog done – waiting for new files in the queue"; IDLE_LOGGED=1; }
     touch "$WSTATE/idle"
     rm -f "$WSTATE/current.tsv" "$WSTATE/progress" "$WSTATE/phase"   # nothing is being encoded now
-    sleep 30 & FFPID=$!; wait "$FFPID"; FFPID=""
+    nap 30                                  # interruptible: a stop request ends the wait at once
     continue
   fi
   rm -f "$WSTATE/idle"; IDLE_LOGGED=0
