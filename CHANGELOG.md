@@ -2,6 +2,19 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.43.0 – 2026-12-20
+- **Music: a new Music tab turns music files in your music folders into Opus, the same way the
+  movies/TV encoder does.** Add music folders (as many as you like) on the Music tab or in Settings →
+  Folders; every hour macenc looks for music files big enough to be worth re-encoding and queues them.
+  There's no GPU audio encoder, so music runs on a PC's CPU; the GPU workers keep working on movies.
+- Three quality presets (Settings → Integrations → Music): **Small** 128k, **Balanced** 192k
+  (the default — transparent for most listeners), **High** 256k. All use Opus, the best sound at a
+  given size. Files already small enough are left alone.
+- **Lidarr is optional** (Settings → Integrations → Music, or the Music tab): paste Lidarr's address
+  and API key and macenc asks it questions (read-only) so you can see what it sees.
+- POST /api/music/scan queues new music now; POST /api/music/test checks the Lidarr settings;
+  GET /api/music reports the tab's numbers.
+
 ## 1.42.0 – 2026-12-19
 - **The Privacy, Cookies and Terms pages now name the maker: Macforb Studio AI Development (info@macforbe.com).**
   They read the same on every install, so someone who downloads macenc has finished pages with nothing to fill in.

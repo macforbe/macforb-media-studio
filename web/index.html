@@ -653,6 +653,8 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
         <div><button data-addf="fMovies">+ Add movie folder</button></div>
         <label>TV shows</label><div class="flist" id="fTv"></div>
         <div><button data-addf="fTv">+ Add TV folder</button></div>
+        <label style="margin-top:12px">Music (the Music feature encodes these)</label><div class="flist" id="fMusic"></div>
+        <div><button data-addf="fMusic">+ Add music folder</button></div>
         <div><button class="primary" data-save="folders">Save folders</button></div>
       </div>
       <div class="card set">
@@ -2272,9 +2274,10 @@ async function loadSettings() {
     localStorage.setItem("macenc.theme", s.themes.theme);
     applyTheme(s.themes.theme);
   }
-  $("fMovies").innerHTML = ""; $("fTv").innerHTML = "";
+  $("fMovies").innerHTML = ""; $("fTv").innerHTML = ""; $("fMusic").innerHTML = "";
   s.watch_folders.movies.forEach(f => folderRow("fMovies", f));
   s.watch_folders.tv.forEach(f => folderRow("fTv", f));
+  (s.watch_folders.music || []).forEach(f => folderRow("fMusic", f));
   $("sHourly").checked = s.status.hourly_timer;
   $("qOrder").value = s.queue.backlog_order;
   $("pOn").checked = s.plex.enabled; $("pUrl").value = s.plex.url; $("pToken").value = "";
@@ -2540,7 +2543,7 @@ const saveBody = {
                  city: $("eCity").value, utility: $("eUtility").value, plan: $("ePlan").value},
                  currency: $("eCur").value, rates: rates(),
                  extra_watts: Object.fromEntries([...document.querySelectorAll("[data-xw]")].map(i => [i.dataset.xw, i.value]))}}),
-  folders: () => ({watch_folders: {movies: folders("fMovies"), tv: folders("fTv")}}),
+  folders: () => ({watch_folders: {movies: folders("fMovies"), tv: folders("fTv"), music: folders("fMusic")}}),
   scan: () => ({scan: {hourly: $("sHourly").checked}}),
   queue: () => ({queue: {backlog_order: $("qOrder").value}}),
   plex: () => ({plex: {enabled: $("pOn").checked, url: $("pUrl").value, token: $("pToken").value, markers: $("pMarkers").checked, give_way: $("pGiveWay").checked}}),

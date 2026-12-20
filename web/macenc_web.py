@@ -776,9 +776,9 @@ def update_settings(new):
     cfg = core.load_config()
     if "watch_folders" in new:
         new_watch_folders = {}
-        for kind in ("movies", "tv"):
+        for kind in ("movies", "tv", "music"):     # music folders came with the Music feature (1.43.0)
             folders = []
-            for typed_folder in new["watch_folders"].get(kind, []):
+            for typed_folder in (new["watch_folders"].get(kind) or []):
                 typed_folder = (typed_folder or "").strip().rstrip("/")
                 if not typed_folder:
                     continue
@@ -792,6 +792,8 @@ def update_settings(new):
             new_watch_folders[kind] = folders
         if not new_watch_folders["movies"] and not new_watch_folders["tv"]:
             raise ValueError("Keep at least one watch folder.")
+        if "music" not in new["watch_folders"]:
+            new_watch_folders["music"] = cfg["watch_folders"].get("music", [])   # not sent: leave the music folders alone
         cfg["watch_folders"] = new_watch_folders
     if "queue" in new:
         order = new["queue"].get("backlog_order", cfg["queue"]["backlog_order"])

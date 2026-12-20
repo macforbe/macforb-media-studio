@@ -45,7 +45,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.42.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.43.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -87,10 +87,15 @@ DATA_ITEMS = ["config.json", "macenc.db", "candidates.tsv", "done.tsv", "skipped
               "title-quality.json", "kept-originals.json", "restored-originals.json",
               "events.jsonl", "frames", "thumbnails", "logs", "cache", "state", "queue", "keys", "web/auth.json", "backups", "themes"]
 VIDEO_EXT = re.compile(r"\.(mkv|mp4|m4v|avi|ts|m2ts|mov|wmv)$", re.I)
+# Music files (features/music.py, since 1.43.0): re-encoded to Opus instead of a video re-encode
+MUSIC_EXT = re.compile(r"\.(flac|wav|aiff?|alac|m4a|mp3|opus|ogg|mka)$", re.I)
+# A music file at or below the preset's target size for a whole album (~1 hour) is recorded as
+# "small" and never re-encoded; bigger files are queued (features/music.py)
+MUSIC_MIN_BYTES = {"small": 72_000_000, "balanced": 108_000_000, "high": 180_000_000}
 SETTLE_SECONDS = 120          # a file must be unchanged this long before it's picked (still importing)
 
 DEFAULTS = {
-    "watch_folders": {"movies": [], "tv": []},
+    "watch_folders": {"movies": [], "tv": [], "music": []},   # "music" came with the Music feature (1.43.0)
     "queue": {
         # order the backlog is worked through:
         # list (as found), largest, smallest, 4k_first, 1080p_first,
@@ -473,14 +478,18 @@ def save_config(cfg):
         raise
 
 
-def watch_folders(cfg=None):
+def watch_folders(cfg=None, kinds=("movies", "tv")):
+    """Folders macenc scans. kinds selects which folders: ("movies", "tv") is the default; the Music
+    feature (features/music.py) uses ("music",) for its own folders."""
     cfg = cfg or load_config()
-    folders = cfg["watch_folders"]["movies"] + cfg["watch_folders"]["tv"]
+    folders = []
+    for kind in kinds:
+        folders += (cfg["watch_folders"].get(kind) or [])
     return [f.rstrip("/") for f in folders if f]
 
 
 def in_watch_folders(path, cfg=None):
-    return any(path.startswith(f + "/") for f in watch_folders(cfg))
+    return any(path.startswith(f + "/") for f in watch_folders(cfg, ("movies", "tv", "music")))
 
 
 # ------------------------------------------------------------- database ---
@@ -700,7 +709,7 @@ def backlog(cfg=None, with_claimed=True):
     """Backlog files still to do, in the order they'll be encoded."""
     cfg = cfg or load_config()
     done, skipped, claimed = read_done(), read_skipped(), claimed_paths()
-    folders = watch_folders(cfg)
+    folders = watch_folders(cfg, ("movies", "tv", "music"))
     todo = []
     for item in read_candidates():
         path = item["path"]
@@ -722,7 +731,8 @@ def backlog(cfg=None, with_claimed=True):
 # ---------------------------------------------------------------- pick ---
 def pick(worker, list_file=None, audio_ok=False):
     """Next file for a worker. Called by encode.sh while it holds state/pick.lock.
-    audio_ok: this encode.sh knows audio-only jobs (1.20.0 and newer); an older one still running doesn't."""
+    audio_ok: this encode.sh knows audio-only jobs (1.20.0 and newer) and music files (1.43.0);
+    an older one still running isn't offered them."""
     cfg = load_config()
     claimed = claimed_paths()
     with db() as con:
@@ -743,6 +753,8 @@ def pick(worker, list_file=None, audio_ok=False):
             if reason:                                # "Never encode" on its details page: drop it from the queue
                 log_line(f"QUEUE skip ({reason}): {path}")
                 continue
+            if audio_ok and MUSIC_EXT.search(path):
+                return f"MUSIC\t{path}"               # a music file (features/music.py): Opus on the CPU
             return f"QUEUE\t{path}"
     if list_file and Path(list_file).resolve() != CANDIDATES.resolve():
         items = [item for item in read_candidates(list_file) if item["path"] not in claimed]
@@ -750,8 +762,11 @@ def pick(worker, list_file=None, audio_ok=False):
         items = backlog(cfg, with_claimed=False)
     queued = {entry["file"] for entry in queue_items()}
     for item in items:
-        if item["path"] not in queued and os.path.isfile(item["path"]):
-            return f"BACKLOG\t{item['res']}\t{item['hdr']}\t{item['kbps']}\t{item['path']}"
+        if item["path"] in queued or not os.path.isfile(item["path"]):
+            continue
+        if audio_ok and MUSIC_EXT.search(item["path"]):
+            return f"MUSIC\t{item['path']}"             # music backlog (features/music.py): Opus on the CPU
+        return f"BACKLOG\t{item['res']}\t{item['hdr']}\t{item['kbps']}\t{item['path']}"
     # The video backlog is done: shrink the audio of files whose video is already small
     if audio_ok and cfg["encode"].get("audio_only", True):
         import audio_shrink
@@ -776,12 +791,16 @@ def waiting_for_season(path, added, cfg):
 
 
 # ---------------------------------------------------------------- scans ---
-def video_files(folders):
+def video_files(folders, music=True):
+    """Every file under folders that macenc can encode: video files, and (since 1.43.0) music
+    files too — music folders are handled by features/music.py and encode.sh re-encodes them to Opus."""
     for root in folders:
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = [folder_name for folder_name in dirnames if not folder_name.startswith(".")]
             for file_name in filenames:
-                if VIDEO_EXT.search(file_name) and not file_name.startswith("."):
+                if file_name.startswith("."):
+                    continue
+                if VIDEO_EXT.search(file_name) or (music and MUSIC_EXT.search(file_name)):
                     yield os.path.join(dirpath, file_name)
 
 
@@ -796,7 +815,7 @@ def quick_scan():
             mark = STATE / "last-scan"
             last = mark.stat().st_mtime if mark.exists() else time.time() - 86400
         started, queued_count = time.time(), 0
-        for path in video_files(watch_folders(cfg)):
+        for path in video_files(watch_folders(cfg, ("movies", "tv"))):   # music files are queued by the Music feature
             try:
                 info = os.stat(path)
             except OSError:
@@ -866,6 +885,29 @@ def video_length(path):
     return seconds(info.get("format", {}).get("duration"))   # last resort: the whole file's length
 
 
+def music_length(path):
+    """Length in seconds of a music file, or None if it can't be read."""
+    try:
+        result = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                 "-of", "json", path],
+                                capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        info = json.loads(result.stdout or "{}")
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    try:
+        return float(info["format"]["duration"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def music_preset(cfg=None):
+    """(bitrate, min_saving %, container) for the preset chosen on Settings → Music (features/music.py).
+    Small = 128k Opus, Balanced = 192k Opus (the default; transparent for most listeners), High = 256k Opus."""
+    cfg = cfg or load_config()
+    presets = {"small": ("128k", 30, "opus"), "balanced": ("192k", 20, "opus"), "high": ("256k", 15, "opus")}
+    return presets.get((cfg.get("music") or {}).get("preset", "balanced"), presets["balanced"])
+
+
 def probe_verdict(path):
     """Run check.py: returns ("ok", res, hdr, kbps) or ("skip", reason)."""
     try:
@@ -909,7 +951,7 @@ def cleanup_missing(con, cfg, found, cands, done, summary):
     """Files macenc knew about that are gone from disk (deleted by hand, or replaced under a new name):
     remove them from the queue and scan records, ask Radarr/Sonarr and Plex to rescan their folders.
     Returns the set of vanished paths (their backlog lines are dropped by the caller)."""
-    folders = watch_folders(cfg)
+    folders = watch_folders(cfg, ("movies", "tv"))     # music files are cleaned up by the Music feature
     # a watch folder that is missing or empty is probably an unmounted drive: never treat its files as deleted
     offline = [f for f in folders if not os.path.isdir(f) or not any(path.startswith(f + "/") for path in found)]
     summary["offline_folders"] = offline
@@ -924,9 +966,9 @@ def cleanup_missing(con, cfg, found, cands, done, summary):
     for path in known:
         if path in found or not watched(path) or path in claimed or os.path.exists(path):
             continue
-        new_name = os.path.splitext(path)[0] + ".mkv"
+        new_name = os.path.splitext(path)[0] + (".opus" if MUSIC_EXT.search(path) else ".mkv")
         if (path in done or new_name in done) and os.path.exists(new_name):
-            continue                       # our own encode turned it into .mkv (e.g. "Film.MKV" or "Film.mp4")
+            continue                       # our own encode turned it into .mkv/.opus (e.g. "Film.MKV" or a music file)
         missing.append(path)
     missing.sort()
     limit = int(cfg["scan"].get("cleanup_limit", 20))
@@ -945,7 +987,7 @@ def cleanup_missing(con, cfg, found, cands, done, summary):
     folders_hit = {}
     for path in missing:
         folder = os.path.dirname(path)
-        still = any(VIDEO_EXT.search(n) for n in os.listdir(folder)) if os.path.isdir(folder) else False
+        still = any((VIDEO_EXT.search(n) or MUSIC_EXT.search(n)) for n in os.listdir(folder)) if os.path.isdir(folder) else False
         folders_hit.setdefault(folder, still)
         if still:
             summary["replaced"] += 1
@@ -993,7 +1035,7 @@ def full_rescan(progress=None):
         import_inbox(con)
         seed_file_cache(con)
         known = {row[0]: row[1:] for row in con.execute("SELECT path, size, mtime, verdict FROM files")}
-        paths = list(video_files(watch_folders(cfg)))
+        paths = list(video_files(watch_folders(cfg, ("movies", "tv"))))   # music folders are scanned by the Music feature
         summary["total"] = len(paths)
         new_lines, drop = [], set()
         for i, path in enumerate(paths, 1):
@@ -1017,6 +1059,17 @@ def full_rescan(progress=None):
             if path in skipped:
                 continue
             last_seen = known.get(path)
+            if MUSIC_EXT.search(path):
+                # music folders (features/music.py): no video probe — encode.sh turns it into Opus.
+                # Already small enough for the chosen preset: recorded as "small", never encoded.
+                summary["checked"] += 1
+                size_ok = os.stat(path).st_size >= MUSIC_MIN_BYTES.get(cfg.get("music", {}).get("preset", "balanced"), 0)
+                con.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)",
+                            (path, info.st_size, info.st_mtime, "small" if size_ok else "music", time.time()))
+                if path not in cands and not size_ok:
+                    new_lines.append(f"MUSIC\t0\t0\t{path}")
+                    summary["new_backlog"] += 1
+                continue
             # 1.37.1: a file is only "unchanged since last look" when its size AND time still match what was
             # recorded. The old check also skipped anything already marked backlog, which froze the list:
             # after an encode the file is smaller, but its recorded row still said "backlog", so it was
@@ -1351,6 +1404,15 @@ def main(argv):
     elif cmd == "video-length":       # video-length FILE -> seconds (empty if unreadable)
         length = video_length(argv[2])
         print(f"{length:.3f}" if length else "")
+    elif cmd == "music-preset":       # music-preset -> "BITRATE MIN_SAVING CONTAINER" (encode.sh, features/music.py)
+        cfg = load_config()
+        import macenc_features
+        macenc_features.all_features()                          # the presets live in features/music.py
+        bitrate, min_saving, container = music_preset(cfg)
+        print(f"{bitrate} {min_saving} {container}")
+    elif cmd == "music-length":       # music-length FILE -> seconds (empty if unreadable)
+        length = music_length(argv[2])
+        print(f"{length:.3f}" if length else "")
     elif cmd == "checked-small":      # checked-small FILE: encode.sh found it not worth encoding
         remember_checked_small(argv[2])
     elif cmd == "setting":            # setting SECTION.NAME -> one value from the settings (encode.sh)
@@ -1363,7 +1425,7 @@ def main(argv):
     elif cmd == "shell-workers":
         print(shell_workers())
     elif cmd == "folders":
-        print("\n".join(watch_folders()))
+        print("\n".join(watch_folders(cfg := load_config(), ("movies", "tv", "music"))))
     else:
         print(__doc__)
         return 1

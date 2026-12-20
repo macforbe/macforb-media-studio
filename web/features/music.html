@@ -1,0 +1,25 @@
+  <main id="musicTab" class="hidden">
+    <section class="card mvbar">
+      <span class="nw-sub"><b>Music</b></span>
+      <select id="musPreset" title="Quality preset (saved in Settings)"></select>
+      <button id="musRefresh">Refresh</button>
+      <span id="musSum" class="muted"></span>
+    </section>
+    <section class="card" id="musHelp">
+      <p class="muted" style="margin:0">Music files in your music folders are re-encoded to Opus — far smaller, same sound.
+        Files already small enough are left alone. The encoder runs on a PC's CPU (there's no GPU audio encoder).
+        Lidarr is optional; macenc only asks it questions, it never changes anything there.</p>
+    </section>
+    <div id="musStats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px"></div>
+    <section class="card" id="musLidarr"></section>
+    <section class="card">
+      <h2>Music folders</h2>
+      <div class="help">Folders that are scanned for music, like the movie and TV folders. Add as many as you like.</div>
+      <div class="flist" id="musFolders"></div>
+      <div class="row gap-s" style="margin-top:8px">
+        <button type="button" id="musAddFolder">+ Add music folder</button>
+        <button type="button" class="primary" id="musSaveFolders">Save folders</button>
+        <button type="button" id="musScanNow">Scan now</button>
+      </div>
+    </section>
+  </main>

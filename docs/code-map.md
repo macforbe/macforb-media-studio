@@ -50,7 +50,7 @@ read the file itself; most start with a plain-English docstring.
 | `web/macenc_web.py` | The whole server: stdlib `http.server`, routes, API, auth wiring, `BRAND_FILES` (add new brand files here), settings pages read/saved by element id. |
 | `web/index.html` | The single-page front end (hash routes, one tab per feature). Element ids must stay unique. |
 | `web/brand/` | The fixed brand: blue→green film-frame logo, icons, favicon. |
-| `web/features/*.html/.js/.css` | Optional dashboard tabs belonging to a feature (details, events, stats, search, new, legal-page, local_posters, gpu_schedule). |
+| `web/features/*.html/.js/.css` | Optional dashboard tabs belonging to a feature (details, events, stats, search, new, legal-page, local_posters, gpu_schedule, music). |
 
 ## Features (plug-ins, loaded by `macenc_features.py`)
 
@@ -67,6 +67,7 @@ read the file itself; most start with a plain-English docstring.
 | `features/keep_originals.py` | The optional safety net: move originals to `.macenc-originals`, keep 14 days, restore/re-encode. |
 | `features/legal.py` | Public /privacy, /cookies, /terms pages. |
 | `features/local_posters.py` | Posters without Radarr/Sonarr: local artwork, MKV/MP4 covers, TMDB, or a frame from the video. |
+| `features/music.py` | Music (1.43.0): music folders scanned like movies/TV, re-encoded to Opus on the CPU (Small/Balanced/High presets), optional read-only Lidarr connection, the "Music" tab. |
 | `features/new.py` | The "New" tab: recently added movies/shows. |
 | `features/reencode_check.py` | Re-encode detection (1.38.0): bits per pixel + the encoder name in the file's metadata + bytes per second of runtime, through the "exclude" hook. Warn-only by default. |
 | `features/plex_schedule.py` | When Plex analyses new files (default 2–7 am, one at a time). |

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Shrink movies/TV with HEVC NVENC, keeping resolution (or, for files whose video is already
 # small, only shrink the lossless audio: "audio-only", since 1.20.0).
+# Music files (features/music.py, since 1.43.0) are re-encoded to Opus on the CPU; no GPU needed.
 # Flow per file: encode to temp -> verify -> delete (or keep) original -> copy new
 # file to original folder (same name) -> verify copy -> delete temp.
 #
@@ -187,10 +188,23 @@ n=0
 # Ask macenc_core.py for the next file (queue database first, then the backlog in the
 # order set on the Settings page). It skips claimed files and files still being imported.
 next_item_locked() {
-  QUEUED=0; AUDIO_ONLY=0
+  QUEUED=0; AUDIO_ONLY=0; MUSIC=0
   local out info
-  # "audio": this encode.sh can do audio-only shrinks (AUDIO lines); an older one isn't offered them
+  # "audio": this encode.sh can do audio-only shrinks (AUDIO lines) and music encodes (MUSIC lines);
+  # an older one isn't offered them
   while out=$(python3 -I "$HERE/macenc_core.py" pick "$WORKER" "$LIST" audio </dev/null 2>>"$LOG"); [ -n "$out" ]; do
+    if [[ "$out" == MUSIC$'\t'* ]]; then
+      # a music file from the music folders (features/music.py): re-encode the whole file to Opus.
+      # Always on a local worker: there is no audio GPU encoder, so a remote machine wouldn't help.
+      # (SRC is still the previous file's value here, so log the one just picked)
+      [ "$KIND" = local ] || { log "MUSIC waits for a local worker: ${out#MUSIC$'\t'}"; sleep 60 & wait $!; continue; }
+      SRC=${out#MUSIC$'\t'}
+      [ -f "$SRC" ] || { log "MUSIC skip (file not found): $SRC"; continue; }
+      try_claim "$SRC" || { log "MUSIC skip (another worker is on it): $SRC"; continue; }
+      MUSIC=1; QUEUED=1; RES=audio
+      log "QUEUE picked up: $SRC"
+      return 0
+    fi
     if [[ "$out" == AUDIO$'\t'* ]]; then
       # video already small and HEVC, but big lossless audio: shrink only the audio (audio_shrink.py)
       SRC=${out#AUDIO$'\t'}
@@ -277,7 +291,14 @@ while true; do
   [ -n "${MINSAVE:-}" ] || { CQ=28; MAXR=6000k; MINSAVE=15; CODEC=hevc; }
   [ "${CODEC:-}" = av1 ] || CODEC=hevc
   RUN_KIND=$KIND
-  if [ "$AUDIO_ONLY" = 1 ]; then
+  if [ "$MUSIC" = 1 ]; then
+    # a music file (features/music.py): the whole file becomes Opus. The bitrate and minimum
+    # saving come from the Music feature's preset (Settings → Music), and it runs on this PC's CPU.
+    read -r MAXR MINSAVE MCONTAINER < <(python3 -I "$HERE/macenc_core.py" music-preset </dev/null)
+    [[ "$MAXR" =~ ^[0-9]+k$ ]] || MAXR=192k
+    [[ "$MINSAVE" =~ ^[0-9]+$ ]] || MINSAVE=20
+    RUN_KIND=local          # Opus needs no GPU: music always encodes on the worker's own CPU
+  elif [ "$AUDIO_ONLY" = 1 ]; then
     # only the audio changes: a smaller saving is still worth keeping, and it runs on this PC
     MINSAVE=$(python3 -I "$HERE/macenc_core.py" setting encode.audio_only_min_saving </dev/null)
     [[ "$MINSAVE" =~ ^[0-9]+$ ]] || MINSAVE=5
@@ -286,18 +307,30 @@ while true; do
 
   # Output is always MKV: it holds every subtitle type (Blu-ray PGS etc.) and
   # language tags. Non-MKV originals (.m2ts/.mp4/...) become "<same name>.mkv".
-  EXT=mkv; DEST="${SRC%.*}.mkv"
+  # Music keeps its own container: Opus in .m4a (AAC-in-MP4 style container ffmpeg uses for opus in mp4/m4a).
+  if [ "$MUSIC" = 1 ]; then
+    # the preset decides the container: Opus sounds best in .opus, .m4a keeps cover art more widely compatible
+    [ -n "${MCONTAINER:-}" ] || MCONTAINER=opus
+    EXT="$MCONTAINER"; DEST="${SRC%.*}.$EXT"
+  else
+    EXT=mkv; DEST="${SRC%.*}.mkv"
+  fi
   PFX=""; [ "${DRY_RUN:-0}" = 1 ] && PFX="DRYRUN-"
   OUT="$TMP/$PFX$(basename "${SRC%.*}").$EXT"
   COLOR=()
   [ $HDR = 1 ] && [ "$AUDIO_ONLY" = 0 ] && COLOR=(-color_primaries bt2020 -color_trc "$TRC" -colorspace bt2020nc)
 
   # Streams to keep + audio conversions (Settings → Audio / Subtitles). See streams.py.
-  mapfile -t SEL < <(python3 -I "$HERE/streams.py" "$SRC" "$EXT" </dev/null)
-  if [ ${#SEL[@]} -eq 0 ]; then
-    skip_file "probe failed"; continue
+  # Music files skip this: the whole file becomes one Opus audio stream.
+  if [ "$MUSIC" = 1 ]; then
+    MAP=(-c copy)
+  else
+    mapfile -t SEL < <(python3 -I "$HERE/streams.py" "$SRC" "$EXT" </dev/null)
+    if [ ${#SEL[@]} -eq 0 ]; then
+      skip_file "probe failed"; continue
+    fi
+    MAP=(-c copy "${SEL[@]}")
   fi
-  MAP=(-c copy "${SEL[@]}")
 
   # Speed (Settings → Encoding → Encoding speed, features/speed.py): NVENC preset + multipass.
   # Default p5 + quarter-res multipass: 2x faster than p7 at the same size (benchmarked).
@@ -313,10 +346,19 @@ while true; do
        -spatial-aq 1 -temporal-aq 1 -rc-lookahead 32 -multipass "$NV_MULTIPASS")
   # audio-only shrink: the video is copied exactly as it is
   [ "$AUDIO_ONLY" = 1 ] && ENC=(-c:v copy)
+  # music: no video stream at all; libopus keeps the quality at a much lower bitrate.
+  # Tags and cover art are kept (-map_metadata 0); Opus-in-MP4 stores it as "covr".
+  if [ "$MUSIC" = 1 ]; then
+    ENC=(-vn -c:a libopus -b:a "$MAXR" -map_metadata 0)
+  fi
 
   # Save the original's video/audio details for the report before it can be replaced.
   python3 -I "$HERE/media_report.py" remember "$SRC" </dev/null 2>/dev/null
-  D1=$(dur "$SRC")
+  if [ "$MUSIC" = 1 ]; then
+    D1=$(python3 -I "$HERE/macenc_core.py" music-length "$SRC" </dev/null 2>/dev/null)
+  else
+    D1=$(dur "$SRC")
+  fi
   printf '%s\t%s\t%s\t%s\n' "$SRC" "$D1" "$(date +%s)" "$RES" > "$WSTATE/current.tsv"
   : > "$WSTATE/progress"
 
@@ -337,7 +379,12 @@ while true; do
   fi
 
   echo encode > "$WSTATE/phase"
-  if [ "$AUDIO_ONLY" = 1 ]; then
+  if [ "$MUSIC" = 1 ]; then
+    # music: CPU encode to Opus; no GPU, no hwaccel, no color conversion
+    log "ENCODE [music] $SRC"
+    run_ff -i "$FF_IN" "${ENC[@]}" "$FF_OUT"
+    rc=$?
+  elif [ "$AUDIO_ONLY" = 1 ]; then
     log "ENCODE [audio only] $SRC"
     run_ff -i "$FF_IN" "${MAP[@]}" -map_metadata 0 -map_chapters 0 "${ENC[@]}" "$FF_OUT"
     rc=$?
@@ -350,7 +397,7 @@ while true; do
       -vf scale_cuda=format=p010le "${ENC[@]}" "${COLOR[@]}" "$FF_OUT"
     rc=$?
   fi
-  if [ $rc -ne 0 ] && [ "$STOPREQ" = 0 ] && [ "$AUDIO_ONLY" = 0 ]; then
+  if [ $rc -ne 0 ] && [ "$STOPREQ" = 0 ] && [ "$AUDIO_ONLY" = 0 ] && [ "$MUSIC" = 0 ]; then
     if [ "$RUN_KIND" = remote ] && ! rmt_online; then log "Lost connection to $MACHINE – will retry this file later"; retry_later; continue; fi
     log "GPU decode failed, retrying with CPU decode"
     run_ff -i "$FF_IN" "${MAP[@]}" -map_metadata 0 -map_chapters 0 \
@@ -399,9 +446,15 @@ while true; do
   if [ ! -s "$OUT" ]; then
     log "FAIL empty output"; rm -f "$OUT"; skip_file "ffmpeg failed"; continue
   fi
-  OLD=$(stat -c%s "$SRC"); NEW=$(stat -c%s "$OUT"); D2=$(dur "$OUT")
-  if ! awk -v a="$D1" -v b="$D2" 'BEGIN{d=a-b; if(d<0)d=-d; exit !(d<2)}'; then
-    log "FAIL video length: original $D1 s, new $D2 s (more than 2 s apart)"; rm -f "$OUT"; skip_file "duration mismatch"; continue
+  OLD=$(stat -c%s "$SRC"); NEW=$(stat -c%s "$OUT")
+  if [ "$MUSIC" = 1 ]; then
+    # music: the whole file's length must survive (video_length() can't read an audio-only file)
+    D2=$(python3 -I "$HERE/macenc_core.py" music-length "$OUT" </dev/null 2>/dev/null)
+  else
+    D2=$(dur "$OUT")
+  fi
+  if ! awk -v a="${D1:-0}" -v b="${D2:-0}" 'BEGIN{d=a-b; if(d<0)d=-d; exit !(d<2)}'; then
+    log "FAIL length: original $D1 s, new $D2 s (more than 2 s apart)"; rm -f "$OUT"; skip_file "duration mismatch"; continue
   fi
   if [ "$NEW" -ge $((OLD * (100 - MINSAVE) / 100)) ]; then
     log "SKIP not worth it ($(numfmt --to=iec $OLD) -> $(numfmt --to=iec $NEW))"; rm -f "$OUT"
@@ -410,7 +463,7 @@ while true; do
 
   # Quality check (Settings → Encoding): compare a sample of the new file with the original.
   # Prints "METHOD SCORE LOW KEEP"; nothing when the check is off. Not needed when only the audio changed.
-  if [ "$AUDIO_ONLY" = 0 ]; then
+  if [ "$AUDIO_ONLY" = 0 ] && [ "$MUSIC" = 0 ]; then
     echo check > "$WSTATE/phase"
     read -r QC_METHOD QC_SCORE QC_LOW QC_KEEP < <(python3 -I "$HERE/quality_check.py" "$OUT" "$SRC" "$DEST" </dev/null 2>>"$LOG")
     rm -f "$WSTATE/phase"
@@ -432,7 +485,7 @@ while true; do
   fi
   # Last step before the swap (1.32.0): features that need the original and the encode side by side,
   # like the before/after pictures (features/compare.py). Never stops the encode.
-  if [ "$AUDIO_ONLY" = 0 ]; then
+  if [ "$AUDIO_ONLY" = 0 ] && [ "$MUSIC" = 0 ]; then
     echo pictures > "$WSTATE/phase"
     timeout 300 python3 -I "$HERE/macenc_core.py" before-replace "$OUT" "$SRC" "$DEST" </dev/null 2>>"$LOG" | while read -r l; do log "$l"; done
     rm -f "$WSTATE/phase"

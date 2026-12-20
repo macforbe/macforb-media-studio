@@ -38,7 +38,7 @@ HOOKS = {
     "file_poster": "file_poster(path, cfg) → a query for /api/poster (like 'local=KEY'), or None: a poster for a file Radarr/Sonarr have none for (features/local_posters.py).",
     "plex_analyze_wait": "plex_analyze_wait(cfg) → reason text or None: hold macenc's Plex analyse requests for now (features/plex_schedule.py).",
 }
-FIELD_TYPES = ("bool", "text", "url", "secret", "int", "select", "folder")
+FIELD_TYPES = ("bool", "text", "url", "secret", "int", "select", "folder", "folders")
 NAME = re.compile(r"^[a-z][a-z0-9_]{1,30}$")
 
 
@@ -168,6 +168,17 @@ def clean_value(feature, field, value, old_value):
         if text and (not text.startswith("/") or not os.path.isdir(text)):
             raise ValueError(f"{feature.title}: folder not found: {text}")
         return text
+    if kind == "folders":                   # a list of folders (features/music.py): one per line
+        lines = [str(line).strip().rstrip("/") for line in str(value or "").splitlines()]
+        clean = []
+        for line in lines:
+            if not line:
+                continue
+            if not line.startswith("/") or not os.path.isdir(line):
+                raise ValueError(f"{feature.title}: folder not found: {line}")
+            if line not in clean:
+                clean.append(line)
+        return clean
     return text[:500]
 
 
