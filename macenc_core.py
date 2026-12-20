@@ -45,7 +45,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.43.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.43.1"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -89,9 +89,16 @@ DATA_ITEMS = ["config.json", "macenc.db", "candidates.tsv", "done.tsv", "skipped
 VIDEO_EXT = re.compile(r"\.(mkv|mp4|m4v|avi|ts|m2ts|mov|wmv)$", re.I)
 # Music files (features/music.py, since 1.43.0): re-encoded to Opus instead of a video re-encode
 MUSIC_EXT = re.compile(r"\.(flac|wav|aiff?|alac|m4a|mp3|opus|ogg|mka)$", re.I)
-# A music file at or below the preset's target size for a whole album (~1 hour) is recorded as
-# "small" and never re-encoded; bigger files are queued (features/music.py)
-MUSIC_MIN_BYTES = {"small": 72_000_000, "balanced": 108_000_000, "high": 180_000_000}
+# A music file AT OR BELOW the preset's target size for a whole album (~1 hour of music) is recorded
+# as "small" and never re-encoded; a BIGGER file is queued (features/music.py). The thresholds are
+# "what a whole album would weigh after this preset", so they are the amount we aim to SAVE:
+#   small 128k -> 72 MB, balanced 192k -> 108 MB, high 256k -> 144 MB.
+# 1.43.0 set these to 72/108/180 MB, which was both the wrong number for High and the wrong
+# comparison: at 108 MB it called 6,884 of 7,808 files "small" and left the whole library alone.
+MUSIC_TARGET_BYTES = {"small": 72_000_000, "balanced": 108_000_000, "high": 144_000_000}
+# A file has to be at least this big for an Opus encode to be worth the CPU time. Smaller than this
+# and the result is nearly the same size as the original.
+MUSIC_MIN_ENCODE_BYTES = 24_000_000
 SETTLE_SECONDS = 120          # a file must be unchanged this long before it's picked (still importing)
 
 DEFAULTS = {
@@ -504,9 +511,12 @@ class Database(sqlite3.Connection):
             self.close()
 
 
-def db():
+def db(busy_timeout=30):
+    """A database connection. `with db() as con:` saves and closes it; when a caller returns from
+    inside the block it must close the connection itself (pick() does, in a finally).
+    busy_timeout: seconds to wait for another process's lock before failing."""
     DATA.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_FILE, timeout=30, factory=Database)
+    con = sqlite3.connect(DB_FILE, timeout=busy_timeout, factory=Database)
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript("""
         CREATE TABLE IF NOT EXISTS queue (
@@ -735,7 +745,11 @@ def pick(worker, list_file=None, audio_ok=False):
     an older one still running isn't offered them."""
     cfg = load_config()
     claimed = claimed_paths()
-    with db() as con:
+    # The Music scan writes while it walks the folders, so this read can meet a locked database.
+    # Waiting is the whole answer: pick() is called every 30 seconds and the scan finishes, so a
+    # longer timeout turns "database is locked" crashes into a pick a moment later. (1.43.1)
+    con = db(busy_timeout=60)          # wait for the Music scan's write instead of failing
+    try:
         import_inbox(con)
         now = time.time()
         for queue_id, path, added in con.execute("SELECT id, path, added FROM queue ORDER BY priority DESC, added, id").fetchall():
@@ -756,6 +770,10 @@ def pick(worker, list_file=None, audio_ok=False):
             if audio_ok and MUSIC_EXT.search(path):
                 return f"MUSIC\t{path}"               # a music file (features/music.py): Opus on the CPU
             return f"QUEUE\t{path}"
+        con.close()                        # done with the queue; the backlog is a plain file
+    except Exception:
+        con.close()                        # a locked database or a bad row: close it, let the caller retry
+        raise
     if list_file and Path(list_file).resolve() != CANDIDATES.resolve():
         items = [item for item in read_candidates(list_file) if item["path"] not in claimed]
     else:
@@ -951,7 +969,9 @@ def cleanup_missing(con, cfg, found, cands, done, summary):
     """Files macenc knew about that are gone from disk (deleted by hand, or replaced under a new name):
     remove them from the queue and scan records, ask Radarr/Sonarr and Plex to rescan their folders.
     Returns the set of vanished paths (their backlog lines are dropped by the caller)."""
-    folders = watch_folders(cfg, ("movies", "tv"))     # music files are cleaned up by the Music feature
+    # Music folders too: their files are in the queue and the files table, so a music file deleted
+    # from disk would stay in the queue for ever and be offered to a worker that finds no file there.
+    folders = watch_folders(cfg, ("movies", "tv", "music"))
     # a watch folder that is missing or empty is probably an unmounted drive: never treat its files as deleted
     offline = [f for f in folders if not os.path.isdir(f) or not any(path.startswith(f + "/") for path in found)]
     summary["offline_folders"] = offline
@@ -1035,7 +1055,9 @@ def full_rescan(progress=None):
         import_inbox(con)
         seed_file_cache(con)
         known = {row[0]: row[1:] for row in con.execute("SELECT path, size, mtime, verdict FROM files")}
-        paths = list(video_files(watch_folders(cfg, ("movies", "tv"))))   # music folders are scanned by the Music feature
+        # video files only: music folders belong to features/music.py. Recording a music file in the
+        # files table from here would claim it was checked without its size ever being looked at.
+        paths = list(video_files(watch_folders(cfg, ("movies", "tv")), music=False))
         summary["total"] = len(paths)
         new_lines, drop = [], set()
         for i, path in enumerate(paths, 1):
@@ -1059,17 +1081,9 @@ def full_rescan(progress=None):
             if path in skipped:
                 continue
             last_seen = known.get(path)
-            if MUSIC_EXT.search(path):
-                # music folders (features/music.py): no video probe — encode.sh turns it into Opus.
-                # Already small enough for the chosen preset: recorded as "small", never encoded.
-                summary["checked"] += 1
-                size_ok = os.stat(path).st_size >= MUSIC_MIN_BYTES.get(cfg.get("music", {}).get("preset", "balanced"), 0)
-                con.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)",
-                            (path, info.st_size, info.st_mtime, "small" if size_ok else "music", time.time()))
-                if path not in cands and not size_ok:
-                    new_lines.append(f"MUSIC\t0\t0\t{path}")
-                    summary["new_backlog"] += 1
-                continue
+            # No music branch here: full_rescan only walks video files, so a music file is reached
+            # either through "done" above (we encoded it) or not at all. The music files themselves
+            # are queued by features/music.py, which is the only thing that knows their thresholds.
             # 1.37.1: a file is only "unchanged since last look" when its size AND time still match what was
             # recorded. The old check also skipped anything already marked backlog, which froze the list:
             # after an encode the file is smaller, but its recorded row still said "backlog", so it was

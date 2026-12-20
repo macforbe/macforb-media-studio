@@ -9,16 +9,18 @@ How it works
     enough to be worth re-encoding for the chosen preset, and queues them.
   - encode.sh re-encodes them: the whole file becomes one Opus audio stream (libopus, the preset's
     bitrate) in an .opus file. No video, no GPU: audio encoding is done by the CPU.
-  - Files that are already small (an .opus/.m4a encode) are left alone.
+  - A file is queued only when re-encoding it actually saves something: its encoded size is
+    estimated from its length and the preset's bitrate, and a file that would not get smaller
+    (or smaller by a worthwhile amount) is left alone. An .opus we made is left alone too.
   - Lidarr is optional: when it's set up, the page shows whether it's reachable and lists its
     artists so you can check what it sees. Nothing is changed in Lidarr.
 
-Presets (Settings → Integrations → Music):
-  small     128k Opus, only re-encode files bigger than ~72 MB   (for car/phone listening)
-  balanced  192k Opus, only re-encode files bigger than ~108 MB  (the default; transparent for most)
-  high      256k Opus, only re-encode files bigger than ~180 MB  (barely smaller, best fidelity)
+Presets (Settings → Integrations → Music) — the number is what a whole album would weigh:
+  small     128k Opus, under ~72 MB    (for car/phone listening)
+  balanced  192k Opus, under ~108 MB   (the default; transparent for most listeners)
+  high      256k Opus, under ~144 MB   (the biggest, still much smaller than the original)
 """
-import json, os, time, urllib.error, urllib.parse, urllib.request
+import json, os, subprocess, time, urllib.error, urllib.parse, urllib.request
 
 import macenc_core as core
 from macenc_features import Feature
@@ -67,18 +69,74 @@ def lidarr_artists(cfg, search=""):
 
 
 # ------------------------------------------------------------- scanning ---
+def preset_name(cfg):
+    """Which preset is chosen: "small", "balanced" or "high" (used for the size thresholds)."""
+    name = (cfg.get("music") or {}).get("preset", "balanced")
+    return name if name in core.MUSIC_TARGET_BYTES else "balanced"
+
+
+def audio_bitrate(path):
+    """The file's own audio bitrate in kbps (0 when it can't be read), so a file that is already
+    lossy is not re-encoded for a saving it cannot have."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                              "-show_entries", "stream=bit_rate", "-of", "csv=p=0", path],
+                             capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout.strip()
+        return int(out) // 1000 if out.isdigit() else 0
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return 0
+
+
+def estimate_encoded_size(path, size, bitrate):
+    """What this file would weigh as Opus at `bitrate`, in bytes — without encoding it.
+
+    `bitrate` is the preset's string, e.g. "192k". Opus is close to constant bitrate for music, so a
+    whole track is about its bitrate times its length, and that length is read from the file. When
+    the length can't be read the file's own bitrate stands in: a file already at or under the
+    target bitrate cannot get much smaller, so it is left alone."""
+    length = audio_length_seconds(path)
+    kbps = bitrate_kbps(bitrate)
+    if length and kbps:
+        return kbps * 1000 // 8 * length
+    own = audio_bitrate(path)
+    if not kbps or not own:
+        return size                       # nothing to go on: leave it alone rather than guess
+    return size if own <= kbps else size * kbps // own
+
+
+def bitrate_kbps(bitrate):
+    """A preset's bitrate as a whole number of kbps: "192k" -> 192, "192" -> 192, anything else -> 0."""
+    digits = "".join(ch for ch in str(bitrate) if ch.isdigit())
+    return int(digits) if digits else 0
+
+
+def audio_length_seconds(path):
+    """Length of the first audio stream in seconds, or 0 when it can't be read."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                              "-show_entries", "stream=duration", "-of", "csv=p=0", path],
+                             capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout.strip()
+        return float(out) if out and out != "N/A" else 0.0
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return 0.0
+
+
 def scan_music_folders(cfg, report=lambda s: None):
     """Walk the music folders; queue every music file big enough for the chosen preset.
 
     A file is skipped when it was already encoded by us, was already judged too small, is already
-    queued, is being encoded right now, is "Never encode", or is smaller than the preset's
-    "small" threshold (an .opus or a lossy file that size is fine). Returns a summary dict.
+    queued, is being encoded right now, is "Never encode", is already a small Opus file, or is
+    smaller than MUSIC_MIN_ENCODE_BYTES (an .opus that size is fine as it is). Returns a summary dict.
+
+    What makes a file worth encoding is the SAVING, not its size: a 200 MB FLAC already encoded to
+    Opus only saves a few MB, while a 200 MB FLAC of 320 kbps MP3 or a WAV saves far more. So the
+    decision is "estimate the encoded size and skip it unless it saves enough", and the file's own
+    codec says which estimate to use (features/music.py estimate_encoded_size).
     """
     scan_status()["running"] = True
     summary = {"folders": core.watch_folders(cfg, ("music",)), "found": 0, "queued": 0,
                "already": 0, "small": 0, "started": time.time()}
     bitrate, min_saving, container = core.music_preset(cfg)
-    min_bytes = core.MUSIC_MIN_BYTES["small"]
     done, skipped = core.read_done(), core.read_skipped()
     queued = {item["file"] for item in core.queue_items()}
     claimed = core.claimed_paths()
@@ -100,9 +158,23 @@ def scan_music_folders(cfg, report=lambda s: None):
                 size = os.stat(path).st_size
             except OSError:
                 continue
-            if size < min_bytes:
-                summary["small"] += 1
+            # An .opus file is already our format, so there is nothing to gain: leave it alone.
+            if os.path.splitext(path)[1].lower() == ".opus":
+                summary["already"] += 1
                 continue
+            # What the file would weigh as Opus is compared with the file itself: the preset's
+            # number is the size a whole album would reach, so it is the size we aim for, and a file
+            # already at or under it is as small as this preset makes it and is left alone.
+            # (1.43.0 compared the file's own size to the number instead, which is why a 96 MB FLAC
+            # was called "already small" against a 108 MB balanced target and never queued.)
+            if size < core.MUSIC_MIN_ENCODE_BYTES:
+                summary["small"] += 1
+                continue                      # too small for Opus to save anything worth the CPU
+            # min_saving is the smallest share of the file we want to win. A file whose Opus size is
+            # already close to its own size has nothing left to give, so it is left alone.
+            if estimate_encoded_size(path, size, bitrate) >= size * (100 - min_saving) / 100:
+                summary["already"] += 1
+                continue                      # not enough saving left for the CPU to be worth it
             if core.add_to_queue(con, path, "music"):
                 con.commit()            # save as we go: a crash keeps what was already queued
                 summary["queued"] += 1

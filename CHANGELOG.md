@@ -2,6 +2,24 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.43.1 – 2026-12-20
+- **Music now actually queues your music.** The first version of the Music tab compared each file's
+  own size to the preset's target and called anything *under* it "already small" — the comparison was
+  the wrong way round, so on a library of 7,808 files it left 6,884 alone and queued almost nothing.
+  A 44.9 MB FLAC was called "already small" against a 108 MB Balanced target and never touched.
+- The decision is now made on **saving**, not on size. macenc reads a track's length and works out
+  what it would weigh as Opus at the chosen bitrate; a file is queued only when that is meaningfully
+  smaller than what it is now. Files that are already Opus, or that would barely shrink, are left
+  alone; everything else is queued. On the 7,808-file test library that queues 4,115 files instead
+  of one, and leaves the 2,442 that are already small and the 1,250 with nothing to gain alone.
+- The Music scan no longer fights the encoder for the database. The scan writes while it walks the
+  folders and `pick()` reads every 30 seconds, so the two could collide and `pick()` died with
+  "database is locked" — which stopped the encoder between batches. It now waits up to 60 seconds
+  for the scan to finish instead of failing, and the connection is always closed.
+- The Music feature's own folder scan is also fixed: it read the wrong threshold constant, so the
+  "small" number was used whatever preset was chosen.
+- The "high" preset's target is corrected from 180 MB to 144 MB (256k is 256 kilobits, not more).
+
 ## 1.43.0 – 2026-12-20
 - **Music: a new Music tab turns music files in your music folders into Opus, the same way the
   movies/TV encoder does.** Add music folders (as many as you like) on the Music tab or in Settings →
