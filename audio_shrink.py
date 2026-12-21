@@ -48,18 +48,19 @@ def track_kbps(stream):
     return next((kbps for prefix, kbps in TYPICAL_KBPS.items() if codec.startswith(prefix)), 640)
 
 
-def new_kbps(stream, lossless_setting):
-    """What a lossless track becomes (the same rules as streams.py)."""
-    channels = int(stream.get("channels", 2))
-    if lossless_setting == "small":
-        return 448 if channels >= 3 else 192
-    return 768 if channels >= 7 else 640 if channels >= 3 else 256
+def new_kbps(stream, audio_settings):
+    """What a lossless track becomes, in kbps (the same rules as streams.py: core.lossless_conversion).
+    A track that is kept, or turned into FLAC (lossless too, about the same size), saves nothing."""
+    conversion = core.lossless_conversion(int(stream.get("channels", 2)), audio_settings)
+    if not conversion or not conversion[1]:
+        return track_kbps(stream)
+    return int(conversion[1].rstrip("k"))
 
 
 def worth_it(path, info=None, cfg=None):
     """Estimated bytes saved by an audio-only shrink, or 0 if it isn't worth doing.
     Only for HEVC video (the format macenc makes) with lossless audio that Settings → Audio converts."""
-    cfg = cfg or core.load_config()
+    cfg = core.config_for(path, cfg or core.load_config())     # a TV episode may have its own settings
     if not cfg["encode"].get("audio_only", True) or cfg["audio"]["lossless"] == "keep":
         return 0
     info = info or probe(path)
@@ -75,7 +76,7 @@ def worth_it(path, info=None, cfg=None):
         size = int(info.get("format", {}).get("size") or os.path.getsize(path))
     except (OSError, ValueError):
         return 0
-    saved_kbps = sum(track_kbps(stream) - new_kbps(stream, cfg["audio"]["lossless"])
+    saved_kbps = sum(track_kbps(stream) - new_kbps(stream, cfg["audio"])
                      for stream in streams if stream.get("codec_type") == "audio"
                      and stream.get("codec_name", "").startswith(LOSSLESS))
     saved = int(max(0, saved_kbps) * 1000 / 8 * seconds)

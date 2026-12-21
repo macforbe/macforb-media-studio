@@ -2,7 +2,8 @@
 movies/TV encoder does. Opus at 192k by default; the format and bitrate are yours to pick (1.44.0).
 
 Adds: the "Music" tab (web/features/music.html/.js/.css), its own music folders in Settings → Library,
-its settings card (Integrations: format, bitrate, Lidarr address, API key), GET /api/music,
+its settings cards (Settings → Encoding → Music: format, bitrate, sample rate, channels, FLAC level;
+Settings → Integrations → Lidarr: address and API key), GET /api/music,
 POST /api/music/test (Lidarr test) and a background job that queues new music files.
 
 How it works
@@ -16,10 +17,11 @@ How it works
   - Lidarr is optional: when it's set up, the page shows whether it's reachable and lists its
     artists so you can check what it sees. Nothing is changed in Lidarr.
 
-Format and bitrate (Settings → Integrations → Music, and the two menus on the Music tab):
+Format and bitrate (Settings → Encoding → Music, and the two menus on the Music tab):
   format   Opus (.opus, the default: best sound for the size), AAC (.m4a, plays almost everywhere),
            MP3 (.mp3, plays on everything) or FLAC (.flac, lossless: only shrinks WAV/AIFF, no bitrate)
-  bitrate  96k to 320k; 192k is the default (transparent for most listeners in Opus)
+  bitrate  64k to 320k; 192k is the default (transparent for most listeners in Opus)
+  also     sample rate (keep / 44.1 / 48 kHz), channels (keep / stereo / mono), FLAC compression level 0-12
 """
 import json, os, subprocess, time, urllib.error, urllib.parse, urllib.request
 
@@ -32,7 +34,7 @@ def lidarr_request(section, url_path):
     base = (section.get("lidarr_url") or "").rstrip("/")
     key = section.get("api_key") or ""
     if not base or not key:
-        raise ValueError("Lidarr isn't set up yet: enter its address and API key in Settings → Integrations → Music.")
+        raise ValueError("Lidarr isn't set up yet: enter its address and API key in Settings → Integrations → Lidarr.")
     request = urllib.request.Request(f"{base}{url_path}", headers={"X-Api-Key": key})
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.loads(response.read())
@@ -44,9 +46,9 @@ def lidarr_status(cfg):
     if not section.get("enabled", True):
         return False, "Music is switched off."
     if not section.get("lidarr_url") or not section.get("api_key"):
-        return False, "Lidarr isn't set up (optional): add its address and API key in Settings → Integrations → Music."
+        return False, "Lidarr isn't set up (optional): add its address and API key in Settings → Integrations → Lidarr."
     if not section.get("api_key"):
-        return False, "Lidarr needs its API key (Settings → Integrations → Music)."
+        return False, "Lidarr needs its API key (Settings → Integrations → Lidarr)."
     try:
         artists = lidarr_request(section, "/api/v1/artist")
     except urllib.error.HTTPError as error:
@@ -331,12 +333,23 @@ FORMAT_OPTIONS = [["opus", "Opus (.opus) — best sound for the size (recommende
                   ["aac", "AAC (.m4a) — plays almost everywhere, Apple devices and cars too"],
                   ["mp3", "MP3 (.mp3) — plays on everything, bigger for the same sound"],
                   ["flac", "FLAC (.flac) — lossless; only shrinks WAV/AIFF, bitrate not used"]]
-BITRATE_OPTIONS = [["96k", "96 kbps — smallest, fine for speech and on the go"],
+BITRATE_OPTIONS = [["64k", "64 kbps — tiny, fine for speech and audiobooks"],
+                   ["96k", "96 kbps — smallest for music, fine on the go"],
                    ["128k", "128 kbps — small, good on a phone or in the car"],
                    ["160k", "160 kbps — very good"],
                    ["192k", "192 kbps — recommended (transparent for most in Opus)"],
+                   ["224k", "224 kbps — between the two"],
                    ["256k", "256 kbps — high (a safe choice for AAC)"],
                    ["320k", "320 kbps — highest (the top for MP3)"]]
+SAMPLE_RATE_OPTIONS = [["keep", "Keep the original (recommended)"],
+                       ["44100", "44.1 kHz — CD (Opus always uses 48 kHz)"],
+                       ["48000", "48 kHz"]]
+CHANNEL_OPTIONS = [["keep", "Keep the original (recommended)"],
+                   ["stereo", "Stereo — mix surround music down to two speakers"],
+                   ["mono", "Mono — one channel (talk, old recordings)"]]
+FLAC_LEVEL_OPTIONS = [[str(level), f"{level}" + {0: " — fastest, biggest", 5: " — FLAC's normal",
+                                                  8: " — best standard (recommended)", 12: " — smallest, slowest"}.get(level, "")]
+                      for level in range(13)]
 
 
 FEATURE = Feature(
@@ -345,7 +358,8 @@ FEATURE = Feature(
                  "same. Pick the format and bitrate (Opus at 192k by default); the encoder runs on this PC's CPU "
                  "(there's no GPU audio encoder). Lidarr is optional."),
     settings="music",
-    defaults={"enabled": True, "format": "opus", "bitrate": "192k", "lidarr_url": "", "api_key": ""},
+    defaults={"enabled": True, "format": "opus", "bitrate": "192k", "sample_rate": "keep", "channels": "keep",
+              "flac_level": "8", "lidarr_url": "", "api_key": ""},
     fields=[
         {"key": "enabled", "label": "Encode music", "type": "bool", "switch": True,
          "on": "On — new music files are queued automatically", "off": "Off — nothing new is queued"},
@@ -354,12 +368,19 @@ FEATURE = Feature(
                  "new encodes use it, files already encoded stay as they are."},
         {"key": "bitrate", "label": "Bitrate", "type": "select", "options": BITRATE_OPTIONS,
          "help": "Higher sounds closer to the original and takes more space. 192k is the default. Not used for FLAC."},
+        {"key": "sample_rate", "label": "Sample rate", "type": "select", "options": SAMPLE_RATE_OPTIONS,
+         "help": "Keep it unless a player needs one rate. 96 kHz hi-res files gain nothing you can hear from their extra rate."},
+        {"key": "channels", "label": "Channels", "type": "select", "options": CHANNEL_OPTIONS,
+         "help": "Keep it for most music. Stereo turns surround albums into two-speaker sound."},
+        {"key": "flac_level", "label": "FLAC compression level", "type": "select", "options": FLAC_LEVEL_OPTIONS,
+         "help": "Only for FLAC. Every level sounds exactly the same (it's lossless); higher is a little smaller and slower to encode."},
+        # Lidarr has its own card on Settings → Integrations ("card"/"page": drawn apart from the encoding choices)
         {"key": "lidarr_url", "label": "Lidarr address", "type": "url", "placeholder": "http://localhost:8686",
-         "help": "Optional. The address of Lidarr on your network."},
-        {"key": "api_key", "label": "Lidarr API key", "type": "secret",
+         "card": "Lidarr", "page": "integrations", "help": "Optional. The address of Lidarr on your network."},
+        {"key": "api_key", "label": "Lidarr API key", "type": "secret", "card": "Lidarr", "page": "integrations",
          "help": "Optional. Lidarr → Settings → General → API Key. Used read-only: the page only asks Lidarr what it sees."},
     ],
-    settings_page="integrations",
+    settings_page="encoding",
     validate=validate,
     get={"/api/music": api_music},
     post={"/api/music/scan": api_music_scan, "/api/music/test": test_lidarr},

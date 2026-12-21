@@ -107,7 +107,7 @@ if dolby_vision:
 
 try:   # Settings → Encoding → skip threshold
     import macenc_core
-    ratio = float(macenc_core.load_config()["encode"]["skip_ratio"])
+    ratio = float(macenc_core.config_for(video_file)["encode"]["skip_ratio"])   # a TV episode may have its own
 except Exception:
     ratio = 1.4
 target = {"4K": 10000 if hdr == "HDR" else 8000, "1080p": 3500, "720p": 2000}[resolution]

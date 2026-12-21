@@ -2,6 +2,29 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.45.0 – 2026-12-20
+- **Settings → Encoding is split by what is encoded: Movies, TV shows, Music and All files.** A bar at
+  the top of the page switches between them, so each one shows only its own settings.
+  - **Movies:** Video, Audio and Subtitles, as before.
+  - **TV shows:** a switch, "Use the Movies settings for TV shows", that starts **on**, so nothing
+    changes. Turn it off and TV gets its own Video, Audio and Subtitles settings, starting as a copy of
+    the Movies settings. A file counts as TV when it is in one of your TV watch folders.
+  - **Music:** the Music settings moved here from Integrations. Lidarr got its own card on
+    Settings → Integrations.
+  - **All files:** quality check, encoding speed, re-encode detection, before/after pictures, quality
+    per title and keep originals.
+- **Pick your own audio formats and bitrates for movies and TV.** Settings → Audio → Lossless audio has a
+  new **Custom** choice with a format and a bitrate menu each for stereo, 5.1 and 7.1/6.1 tracks:
+  EAC3, AC3, AAC, Opus, FLAC (lossless) or "keep as it is". It starts as what Convert does, so picking
+  Custom changes nothing until you change a menu. EAC3 and AC3 hold at most 5.1, so a 7.1 track
+  becomes 5.1 in them. The extra stereo track has its own format and bitrate menus too (AAC 192k by default).
+- The video format is now a menu: AV1 on cards that can encode it (as before), or HEVC everywhere.
+- **More music menus:** sample rate (keep / 44.1 kHz / 48 kHz), channels (keep / stereo / mono), FLAC
+  compression level 0–12 (8 by default), and two more bitrates, 64k and 224k. The default stays Opus 192k
+  with everything kept as it is.
+- The encoders that are already running keep working through this update; restart them to use the new
+  music options.
+
 ## 1.44.0 – 2026-12-20
 - **Music: pick the format and the bitrate yourself.** Two menus replace the Small/Balanced/High preset,
   on the Music tab (next to Refresh) and in Settings → Integrations → Music. Change them any time: new
