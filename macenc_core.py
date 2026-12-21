@@ -26,7 +26,9 @@ Command line (used by the scripts)
   macenc_core.py video-length FILE   length of the main video track in seconds (encode.sh's check)
   macenc_core.py checked-small FILE  remember that FILE was checked and isn't worth encoding (encode.sh)
   macenc_core.py worker-env WORKER   shell variables for one GPU worker (used by encode.sh)
-  macenc_core.py setting SECTION.NAME  print one setting, e.g. encode.audio_only_min_saving
+  macenc_core.py setting SECTION.NAME [FILE]  print one setting, e.g. encode.audio_only_min_saving
+                                     (with FILE: the setting that applies to that file, e.g. TV's own)
+  macenc_core.py music-args          the ffmpeg audio options for a music encode, one per line (encode.sh)
 
 Names you'll see in every file
   cfg        the settings: config.json merged over DEFAULTS (load_config())
@@ -45,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.44.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.45.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -89,13 +91,17 @@ DATA_ITEMS = ["config.json", "macenc.db", "candidates.tsv", "done.tsv", "skipped
 VIDEO_EXT = re.compile(r"\.(mkv|mp4|m4v|avi|ts|m2ts|mov|wmv)$", re.I)
 # Music files (features/music.py, since 1.43.0): re-encoded to the chosen music format instead of a video re-encode
 MUSIC_EXT = re.compile(r"\.(flac|wav|aiff?|alac|m4a|mp3|opus|ogg|mka)$", re.I)
-# The music formats you can pick on Settings → Integrations → Music (1.44.0):
+# The music formats you can pick on Settings → Encoding → Music (1.44.0; on Integrations before 1.45.0):
 #   format -> (ffmpeg audio encoder, file extension, lossless?)
 # Opus is the default: the best sound for the size. AAC and MP3 play on more devices; FLAC is lossless,
 # so it ignores the bitrate and only makes sense for uncompressed originals (WAV/AIFF).
 MUSIC_FORMATS = {"opus": ("libopus", "opus", False), "aac": ("aac", "m4a", False),
                  "mp3": ("libmp3lame", "mp3", False), "flac": ("flac", "flac", True)}
-MUSIC_BITRATES = ("96k", "128k", "160k", "192k", "256k", "320k")
+MUSIC_BITRATES = ("64k", "96k", "128k", "160k", "192k", "224k", "256k", "320k")
+# More music choices (1.45.0), all from menus: sample rate, channels, FLAC compression level.
+MUSIC_SAMPLE_RATES = ("keep", "44100", "48000")      # Opus always plays at 48 kHz, so it ignores 44100
+MUSIC_CHANNELS = ("keep", "stereo", "mono")
+MUSIC_FLAC_LEVELS = tuple(str(level) for level in range(13))   # 0 fastest/biggest … 12 slowest/smallest; 8 is FLAC's own "best"
 # Before 1.44.0 the bitrate came from a preset; an old config.json keeps its choice through this.
 OLD_MUSIC_PRESETS = {"small": "128k", "balanced": "192k", "high": "256k"}
 # A file has to be at least this big for a music encode to be worth the CPU time. Smaller than this
@@ -167,6 +173,12 @@ DEFAULTS = {
         "lossless": "convert",    # convert (EAC3 5.1 640k / AAC 7.1 768k), small (EAC3 5.1 448k, 7.1 -> 5.1), keep
         "commentary": False,      # keep commentary tracks
         "add_stereo": False,      # add a stereo AAC track when a file has only surround audio
+        "extra_stereo": {"codec": "aac", "bitrate": "192k"},   # ...in this format (1.45.0)
+        # lossless = "custom" (1.45.0): your own format and bitrate per channel layout. These start as
+        # what "convert" does, so picking Custom changes nothing until you change a menu.
+        "custom": {"stereo": {"codec": "aac", "bitrate": "256k"},
+                   "surround51": {"codec": "eac3", "bitrate": "640k"},
+                   "surround71": {"codec": "aac", "bitrate": "768k"}},
     },
     "subtitles": {
         "languages": ["eng"],
@@ -201,7 +213,103 @@ DEFAULTS = {
                    "radarr_4k_profile": "", "radarr_1080p_profile": "",
                    "sonarr": False, "sonarr_min_votes": 150000, "sonarr_4k_profile": "", "sonarr_1080p_profile": ""},
 }
+# TV shows can have their own video, audio and subtitle settings (Settings → Encoding → TV, 1.45.0).
+# "same_as_movies" on (the default) means TV simply uses the Movies settings above.
+DEFAULTS["tv"] = {"same_as_movies": True, "encode": copy.deepcopy(DEFAULTS["encode"]),
+                  "audio": copy.deepcopy(DEFAULTS["audio"]), "subtitles": copy.deepcopy(DEFAULTS["subtitles"])}
+PER_KIND_SECTIONS = ("encode", "audio", "subtitles")
 BACKLOG_ORDERS = ("list", "largest", "smallest", "4k_first", "1080p_first", "fullest_drive")
+
+# Audio formats for lossless movie/TV tracks with Settings → Audio → Custom, and for the extra stereo
+# track (1.45.0): name -> label, ffmpeg encoder, most channels it can hold, bitrates offered.
+# EAC3 and AC3 hold at most 5.1, so a 7.1 track becomes 5.1 in them. FLAC is lossless (no bitrate),
+# "copy" keeps the track exactly as it is.
+AUDIO_CODECS = {
+    "eac3": {"label": "EAC3 (Dolby Digital Plus)", "encoder": "eac3", "max_channels": 6,
+             "bitrates": ["192k", "256k", "384k", "448k", "640k", "768k", "1024k"]},
+    "ac3":  {"label": "AC3 (Dolby Digital)", "encoder": "ac3", "max_channels": 6,
+             "bitrates": ["192k", "256k", "384k", "448k", "640k"]},
+    "aac":  {"label": "AAC", "encoder": "aac", "max_channels": 8,
+             "bitrates": ["128k", "160k", "192k", "256k", "320k", "384k", "512k", "640k", "768k", "1024k"]},
+    "opus": {"label": "Opus", "encoder": "libopus", "max_channels": 8,
+             "bitrates": ["96k", "128k", "160k", "192k", "256k", "320k", "384k", "448k", "512k", "640k", "768k"]},
+    "flac": {"label": "FLAC (lossless)", "encoder": "flac", "max_channels": 8, "bitrates": []},
+    "copy": {"label": "Keep as it is (lossless, biggest)", "encoder": None, "max_channels": 8, "bitrates": []},
+}
+EXTRA_STEREO_CODECS = ("aac", "ac3", "eac3", "opus")   # the extra stereo track is always lossy
+
+
+def lossless_conversion(channels, audio_settings):
+    """What a lossless audio track with this many channels becomes, by Settings → Audio:
+    (ffmpeg encoder, bitrate or None, output channels or None, title like "EAC3 5.1"), or None to copy it.
+    Shared by streams.py (the encode) and audio_shrink.py (its estimate), so the two always agree."""
+    mode = audio_settings.get("lossless", "convert")
+    if mode == "keep":
+        return None
+    if mode == "small":
+        choice = ("eac3", "448k", "6") if channels >= 3 else ("aac", "192k", None)
+    elif mode == "custom":
+        layout = "surround71" if channels >= 7 else "surround51" if channels >= 3 else "stereo"
+        picked = (audio_settings.get("custom") or {}).get(layout) or DEFAULTS["audio"]["custom"][layout]
+        codec = picked.get("codec") if picked.get("codec") in AUDIO_CODECS else DEFAULTS["audio"]["custom"][layout]["codec"]
+        info = AUDIO_CODECS[codec]
+        if info["encoder"] is None:
+            return None
+        bitrate = picked.get("bitrate") if picked.get("bitrate") in info["bitrates"] else None
+        if info["bitrates"] and not bitrate:
+            bitrate = DEFAULTS["audio"]["custom"][layout]["bitrate"] if DEFAULTS["audio"]["custom"][layout]["bitrate"] in info["bitrates"] else info["bitrates"][-1]
+        out_channels = None
+        if channels >= 7:
+            # EAC3/AC3 can't hold 7.1: it becomes 5.1. 6.1 becomes 7.1 in the others (no proper 6.1 layout).
+            out_channels = "6" if info["max_channels"] < 7 else ("8" if codec != "flac" else None)
+        elif channels >= 3:
+            out_channels = "6" if codec != "flac" else None
+        choice = (info["encoder"], bitrate, out_channels)
+    else:
+        # convert: 6.1 is remixed to 7.1 (ffmpeg's AAC has no proper 6.1 layout)
+        choice = ("aac", "768k", "8") if channels >= 7 else ("eac3", "640k", "6") if channels >= 3 else ("aac", "256k", None)
+    encoder, bitrate, out_channels = choice
+    layout = {"8": "7.1", "6": "5.1"}.get(out_channels or "", "7.1" if channels >= 7 else "5.1" if channels >= 3 else "Stereo")
+    name = {"libopus": "Opus", "eac3": "EAC3", "ac3": "AC3", "aac": "AAC", "flac": "FLAC"}.get(encoder, encoder.upper())
+    return encoder, bitrate, out_channels, f"{name} {layout}"
+
+
+def extra_stereo_track(audio_settings):
+    """(ffmpeg encoder, bitrate, title) for the optional extra stereo track (Settings → Audio)."""
+    picked = audio_settings.get("extra_stereo") or {}
+    codec = picked.get("codec") if picked.get("codec") in EXTRA_STEREO_CODECS else "aac"
+    bitrate = picked.get("bitrate") if picked.get("bitrate") in AUDIO_CODECS[codec]["bitrates"] else "192k"
+    if bitrate not in AUDIO_CODECS[codec]["bitrates"]:
+        bitrate = AUDIO_CODECS[codec]["bitrates"][0]
+    return AUDIO_CODECS[codec]["encoder"], bitrate, f"{AUDIO_CODECS[codec]['label'].split(' (')[0]} Stereo"
+
+
+def kind_of(path, cfg=None):
+    """"movies", "tv" or "music": which watch folders this file is in (None if it's in none of them)."""
+    cfg = cfg or load_config()
+    for kind in ("tv", "movies", "music"):
+        if any(path.startswith(folder.rstrip("/") + "/") for folder in (cfg["watch_folders"].get(kind) or [])):
+            return kind
+    return None
+
+
+def config_for(path, cfg=None):
+    """The settings that apply to this file. A TV episode uses the TV settings (Settings → Encoding → TV)
+    once "Use the Movies settings for TV" is off; everything else uses the settings as they are."""
+    cfg = cfg or load_config()
+    tv = cfg.get("tv") or {}
+    if path and not tv.get("same_as_movies", True) and kind_of(path, cfg) == "tv":
+        return dict(cfg, **{section: tv.get(section) or cfg[section] for section in PER_KIND_SECTIONS})
+    return cfg
+
+
+def any_kind(cfg, section, key, default=True):
+    """True if this setting is on for movies, or for TV when TV has its own settings
+    (for jobs that run over the whole library, like the audio-only search)."""
+    if cfg[section].get(key, default):
+        return True
+    tv = cfg.get("tv") or {}
+    return not tv.get("same_as_movies", True) and bool((tv.get(section) or {}).get(key, default))
 APP_KEY = DATA / "keys" / "id_ed25519"      # SSH key macenc uses for machines added on the website
 
 # CQ (lower = better quality, bigger) and bitrate caps (Mb/s) per resolution.
@@ -797,7 +905,7 @@ def pick(worker, list_file=None, audio_ok=False):
                 return f"MUSIC\t{item['path']}"             # music backlog (features/music.py): Opus on the CPU
             return f"BACKLOG\t{item['res']}\t{item['hdr']}\t{item['kbps']}\t{item['path']}"
         # The video backlog is done: shrink the audio of files whose video is already small
-        if audio_ok and cfg["encode"].get("audio_only", True):
+        if audio_ok and any_kind(cfg, "encode", "audio_only"):
             import audio_shrink
             for item in audio_shrink.candidates():
                 if item["path"] not in claimed and item["path"] not in queued:
@@ -946,6 +1054,32 @@ def music_preset(cfg=None):
     else:
         min_saving = 30 if kbps <= 128 else 20 if kbps <= 192 else 15
     return bitrate, min_saving, container, encoder
+
+
+def music_args(cfg=None):
+    """The ffmpeg audio options for a music encode, from Settings → Encoding → Music (1.45.0):
+    encoder and bitrate (none for FLAC: lossless, it takes a compression level instead), plus the
+    sample rate and channels when they are not "keep". encode.sh adds -vn and the tags."""
+    cfg = cfg or load_config()
+    section = cfg.get("music") or {}
+    bitrate, min_saving, container, encoder = music_preset(cfg)
+    args = ["-c:a", encoder]
+    if encoder == "flac":
+        level = str(section.get("flac_level", "8"))
+        args += ["-compression_level", level if level in MUSIC_FLAC_LEVELS else "8"]
+    else:
+        args += ["-b:a", bitrate]
+    sample_rate = str(section.get("sample_rate", "keep"))
+    if sample_rate in MUSIC_SAMPLE_RATES and sample_rate != "keep" and not (encoder == "libopus" and sample_rate != "48000"):
+        args += ["-ar", sample_rate]          # (Opus only plays at 48 kHz: 44.1 kHz is left to it)
+    channels = section.get("channels", "keep")
+    if channels in ("stereo", "mono"):
+        args += ["-ac", "2" if channels == "stereo" else "1"]
+    if encoder == "aac":
+        args += ["-movflags", "+faststart"]
+    elif encoder == "libmp3lame":
+        args += ["-id3v2_version", "3"]       # ID3v2.3: the tag version the most players read
+    return args
 
 
 def probe_verdict(path):
@@ -1369,7 +1503,7 @@ def main(argv):
             log_line(f"Daily full rescan: {summary['files']} files, {summary['new_backlog']} added to the backlog, "
                      f"{summary['requeued']} changed files queued, {summary['dropped']} dropped from the backlog "
                      f"({summary.get('stale_backlog', 0)} of them already encoded)")
-            if cfg["encode"].get("audio_only", True):      # and look for files that only need their audio shrunk
+            if any_kind(cfg, "encode", "audio_only"):      # and look for files that only need their audio shrunk
                 import audio_shrink
                 checked, found = audio_shrink.survey()
                 if checked:
@@ -1394,6 +1528,8 @@ def main(argv):
             print(msg)
     elif cmd == "quality":            # quality RES HDR(0/1) [WORKER] -> "CQ MAXRATE MIN_SAVING CODEC"
         cfg = load_config()
+        if len(argv) > 5:             # the file itself: a TV episode may have its own settings (1.45.0)
+            cfg = config_for(argv[5], cfg)
         animated = False
         if len(argv) > 5:             # the file itself: is it animation? (Settings → Encoding → Animation)
             try:
@@ -1449,13 +1585,18 @@ def main(argv):
         macenc_features.all_features()                          # the music defaults live in features/music.py
         bitrate, min_saving, container, encoder = music_preset(cfg)
         print(encoder if cmd == "music-encoder" else f"{bitrate} {min_saving} {container}")
+    elif cmd == "music-args":         # music-args -> ffmpeg audio options, one per line (encode.sh 1.45.0+)
+        cfg = load_config()
+        import macenc_features
+        macenc_features.all_features()                          # the music defaults live in features/music.py
+        print("\n".join(music_args(cfg)))
     elif cmd == "music-length":       # music-length FILE -> seconds (empty if unreadable)
         length = music_length(argv[2])
         print(f"{length:.3f}" if length else "")
     elif cmd == "checked-small":      # checked-small FILE: encode.sh found it not worth encoding
         remember_checked_small(argv[2])
-    elif cmd == "setting":            # setting SECTION.NAME -> one value from the settings (encode.sh)
-        value = load_config()
+    elif cmd == "setting":            # setting SECTION.NAME [FILE] -> one value from the settings (encode.sh)
+        value = config_for(argv[3]) if len(argv) > 3 else load_config()
         for part in argv[2].split("."):
             value = value.get(part, "") if isinstance(value, dict) else ""
         print(value)

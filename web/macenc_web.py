@@ -11,7 +11,7 @@ Login: the first visit (allowed only from this PC or the home network) asks you 
 create the account. The password is stored hashed (scrypt) in web/auth.json.
 Only the Python standard library is used.
 """
-import base64, datetime as dt, hashlib, hmac, http.server, ipaddress, json, os, re, secrets
+import base64, copy, datetime as dt, hashlib, hmac, http.server, ipaddress, json, os, re, secrets
 import smtplib, socketserver, ssl, subprocess, sys, threading, time, urllib.parse
 from email.message import EmailMessage
 from pathlib import Path
@@ -639,6 +639,16 @@ def public_settings():
     done = core.read_done()
     before, after = sum(old_size for old_size, _ in done.values()), sum(new_size for _, new_size in done.values())
     cfg["encode_presets"] = core.ENCODE_PRESETS
+    cfg["audio_codecs"] = core.AUDIO_CODECS                  # the menus of Audio → Custom (1.45.0)
+    cfg["extra_stereo_codecs"] = list(core.EXTRA_STEREO_CODECS)
+    # how much each kind has been made smaller, for the Movies and TV pages of Settings → Encoding
+    by_kind = {}
+    for path, (old_size, new_size) in done.items():
+        kind = core.kind_of(path, cfg) or "movies"
+        totals = by_kind.setdefault(kind, [0, 0, 0])
+        totals[0] += 1; totals[1] += old_size; totals[2] += new_size
+    cfg["encode_stats_by_kind"] = {kind: {"files": files, "saving": round(100 * (1 - new / old)) if old else None}
+                                   for kind, (files, old, new) in by_kind.items()}
     cfg["encode_stats"] = {"files": len(done), "saving": round(100 * (1 - after / before)) if before else None}
     cfg["ai_presets"] = {name: {"url": url, "key": needs_key, "local": local, "link": link, "paid": paid}
                          for name, (url, needs_key, local, link, paid) in ai.PRESETS.items()}
@@ -770,6 +780,112 @@ def toggle_requirement(setting, turn_on):
     message = features.toggle(setting, turn_on)
     ENCODER.invalidate()
     return message
+
+
+def apply_encode_settings(posted_encode, target):
+    """Settings → Encoding → Video, checked and written into `target`: the Movies settings
+    (cfg["encode"]) or TV's own (cfg["tv"]["encode"], 1.45.0)."""
+    preset = posted_encode.get("preset")
+    if preset not in list(core.ENCODE_PRESETS) + ["custom"]:
+        raise ValueError("Unknown encoding preset.")
+    target["preset"] = preset
+    custom_values = posted_encode.get("custom") or {}
+    limits = {"cq_4k": (15, 40), "cq_1080p": (15, 40), "cq_720p": (15, 40), "max_4k_sdr": (2, 80),
+              "max_4k_hdr": (2, 80), "max_1080p": (1, 40), "max_720p": (0.5, 20)}
+    for k, (lowest, highest) in limits.items():
+        if k in custom_values:
+            try:
+                v = float(custom_values[k])
+            except (TypeError, ValueError):
+                raise ValueError("Quality values must be numbers.")
+            if not lowest <= v <= highest:
+                raise ValueError(f"{k.replace('_', ' ')} must be between {lowest} and {highest}.")
+            target["custom"][k] = int(v) if k.startswith("cq") else v
+    try:
+        ratio, saving = float(posted_encode.get("skip_ratio", 1.4)), int(posted_encode.get("min_saving", 15))
+    except (TypeError, ValueError):
+        raise ValueError("Skip threshold and minimum saving must be numbers.")
+    if not (1.0 <= ratio <= 4 and 0 <= saving <= 80):
+        raise ValueError("Skip threshold: 1.0–4.0. Minimum saving: 0–80%.")
+    target.update(skip_ratio=ratio, min_saving=saving)
+    if "av1" in posted_encode:
+        target["av1"] = bool(posted_encode["av1"])
+    for switch in ("animation", "audio_only"):
+        if switch in posted_encode:
+            target[switch] = bool(posted_encode[switch])
+    if "audio_only_min_saving" in posted_encode:
+        target["audio_only_min_saving"] = whole_number(posted_encode["audio_only_min_saving"], 1, 50,
+                                                              "Audio-only: minimum saving")
+
+
+def language_codes(value):
+    """"eng, spa" or a list -> ["eng", "spa"], checked; raises ValueError in plain English."""
+    codes = []
+    for code in (value if isinstance(value, list) else str(value or "").split(",")):
+        code = core.lang_code(str(code))
+        if code and not re.match(r"^[a-z]{2,3}$", code):
+            raise ValueError(f"Language codes look like eng, spa, jpn (not '{code}').")
+        if code and code not in codes:
+            codes.append(code)
+    return codes
+
+
+def apply_audio_settings(posted_audio, target):
+    """Settings → Encoding → Audio, checked and written into `target` (Movies or TV's own)."""
+    if posted_audio.get("original") not in ("asian", "always", "never") or posted_audio.get("lossless") not in ("convert", "small", "keep", "custom"):
+        raise ValueError("Unknown audio option.")
+    target.update(languages=language_codes(posted_audio.get("languages")), original=posted_audio["original"],
+                  lossless=posted_audio["lossless"], commentary=bool(posted_audio.get("commentary")),
+                  add_stereo=bool(posted_audio.get("add_stereo")))
+    # Custom (1.45.0): a format and bitrate for each channel layout, from the menus
+    layouts = {"stereo": "stereo tracks", "surround51": "5.1 tracks", "surround71": "7.1 tracks"}
+    posted_custom = posted_audio.get("custom") or {}
+    custom = copy.deepcopy(target.get("custom") or core.DEFAULTS["audio"]["custom"])
+    for layout, plain_name in layouts.items():
+        if layout not in posted_custom:
+            continue
+        codec = (posted_custom[layout] or {}).get("codec")
+        bitrate = (posted_custom[layout] or {}).get("bitrate") or ""
+        if codec not in core.AUDIO_CODECS:
+            raise ValueError(f"Audio → Custom: pick a format for {plain_name}.")
+        choices = core.AUDIO_CODECS[codec]["bitrates"]
+        if choices and bitrate not in choices:
+            raise ValueError(f"Audio → Custom: {core.AUDIO_CODECS[codec]['label']} for {plain_name} can be "
+                             f"{choices[0]} to {choices[-1]}.")
+        custom[layout] = {"codec": codec, "bitrate": bitrate if choices else ""}
+    target["custom"] = custom
+    if "extra_stereo" in posted_audio:
+        codec = (posted_audio["extra_stereo"] or {}).get("codec")
+        bitrate = (posted_audio["extra_stereo"] or {}).get("bitrate")
+        if codec not in core.EXTRA_STEREO_CODECS or bitrate not in core.AUDIO_CODECS[codec]["bitrates"]:
+            raise ValueError("Audio: pick a format and bitrate for the extra stereo track.")
+        target["extra_stereo"] = {"codec": codec, "bitrate": bitrate}
+
+
+def apply_subtitle_settings(posted_subtitles, target):
+    """Settings → Encoding → Subtitles, checked and written into `target` (Movies or TV's own)."""
+    target.update(languages=language_codes(posted_subtitles.get("languages")), unknown=bool(posted_subtitles.get("unknown")),
+                  forced_only=bool(posted_subtitles.get("forced_only")), sdh=bool(posted_subtitles.get("sdh")),
+                  image=bool(posted_subtitles.get("image")))
+
+
+def apply_tv_settings(posted_tv, cfg):
+    """Settings → Encoding → TV (1.45.0): the "Use the Movies settings" switch, and TV's own video,
+    audio and subtitle settings. When TV gets its own settings for the first time, they start as a
+    copy of the Movies settings, so nothing changes until you change something."""
+    tv = cfg.setdefault("tv", copy.deepcopy(core.DEFAULTS["tv"]))
+    if "same_as_movies" in posted_tv:
+        turning_off = tv.get("same_as_movies", True) and not posted_tv["same_as_movies"]
+        tv["same_as_movies"] = bool(posted_tv["same_as_movies"])
+        if turning_off:
+            for section in core.PER_KIND_SECTIONS:
+                if section not in posted_tv:
+                    tv[section] = copy.deepcopy(cfg[section])
+    for section, apply in (("encode", apply_encode_settings), ("audio", apply_audio_settings),
+                           ("subtitles", apply_subtitle_settings)):
+        if section in posted_tv:
+            tv[section] = copy.deepcopy(tv.get(section) or cfg[section])
+            apply(posted_tv[section], tv[section])
 
 
 def update_settings(new):
@@ -956,38 +1072,7 @@ def update_settings(new):
         if cfg["popularity"]["sonarr"] and not (cfg["popularity"]["sonarr_4k_profile"] and cfg["popularity"]["sonarr_1080p_profile"]):
             raise ValueError("Popularity: type the names of the Sonarr 4K and 1080p profiles first.")
     if "encode" in new:
-        posted_encode = new["encode"]
-        preset = posted_encode.get("preset")
-        if preset not in list(core.ENCODE_PRESETS) + ["custom"]:
-            raise ValueError("Unknown encoding preset.")
-        cfg["encode"]["preset"] = preset
-        custom_values = posted_encode.get("custom") or {}
-        limits = {"cq_4k": (15, 40), "cq_1080p": (15, 40), "cq_720p": (15, 40), "max_4k_sdr": (2, 80),
-                  "max_4k_hdr": (2, 80), "max_1080p": (1, 40), "max_720p": (0.5, 20)}
-        for k, (lowest, highest) in limits.items():
-            if k in custom_values:
-                try:
-                    v = float(custom_values[k])
-                except (TypeError, ValueError):
-                    raise ValueError("Quality values must be numbers.")
-                if not lowest <= v <= highest:
-                    raise ValueError(f"{k.replace('_', ' ')} must be between {lowest} and {highest}.")
-                cfg["encode"]["custom"][k] = int(v) if k.startswith("cq") else v
-        try:
-            ratio, saving = float(posted_encode.get("skip_ratio", 1.4)), int(posted_encode.get("min_saving", 15))
-        except (TypeError, ValueError):
-            raise ValueError("Skip threshold and minimum saving must be numbers.")
-        if not (1.0 <= ratio <= 4 and 0 <= saving <= 80):
-            raise ValueError("Skip threshold: 1.0–4.0. Minimum saving: 0–80%.")
-        cfg["encode"].update(skip_ratio=ratio, min_saving=saving)
-        if "av1" in posted_encode:
-            cfg["encode"]["av1"] = bool(posted_encode["av1"])
-        for switch in ("animation", "audio_only"):
-            if switch in posted_encode:
-                cfg["encode"][switch] = bool(posted_encode[switch])
-        if "audio_only_min_saving" in posted_encode:
-            cfg["encode"]["audio_only_min_saving"] = whole_number(posted_encode["audio_only_min_saving"], 1, 50,
-                                                                  "Audio-only: minimum saving")
+        apply_encode_settings(new["encode"], cfg["encode"])
     if "heat" in new:
         posted_heat = new["heat"]
         pause_at = whole_number(posted_heat.get("pause_at"), 60, 95, "Pause at")
@@ -1022,25 +1107,12 @@ def update_settings(new):
         cfg["backup"].update(enabled=bool(posted_backup.get("enabled")), folder=folder, time=backup_time,
                              keep=whole_number(posted_backup.get("keep"), 1, 365, "Backups to keep"))
     features.save_settings(cfg, new)          # sections of features/ (Bazarr…), checked by their field types
-    def langs(v):
-        codes = []
-        for code in (v if isinstance(v, list) else str(v or "").split(",")):
-            code = core.lang_code(str(code))
-            if code and not re.match(r"^[a-z]{2,3}$", code):
-                raise ValueError(f"Language codes look like eng, spa, jpn (not '{code}').")
-            if code and code not in codes:
-                codes.append(code)
-        return codes
     if "audio" in new:
-        posted_audio = new["audio"]
-        if posted_audio.get("original") not in ("asian", "always", "never") or posted_audio.get("lossless") not in ("convert", "small", "keep"):
-            raise ValueError("Unknown audio option.")
-        cfg["audio"].update(languages=langs(posted_audio.get("languages")), original=posted_audio["original"], lossless=posted_audio["lossless"],
-                            commentary=bool(posted_audio.get("commentary")), add_stereo=bool(posted_audio.get("add_stereo")))
+        apply_audio_settings(new["audio"], cfg["audio"])
     if "subtitles" in new:
-        posted_subtitles = new["subtitles"]
-        cfg["subtitles"].update(languages=langs(posted_subtitles.get("languages")), unknown=bool(posted_subtitles.get("unknown")),
-                                forced_only=bool(posted_subtitles.get("forced_only")), sdh=bool(posted_subtitles.get("sdh")), image=bool(posted_subtitles.get("image")))
+        apply_subtitle_settings(new["subtitles"], cfg["subtitles"])
+    if "tv" in new:
+        apply_tv_settings(new["tv"], cfg)
     if "library" in new:
         posted_library = new["library"]
         if posted_library.get("thumb_size") not in library.THUMB_WIDTHS or int(posted_library.get("per_page", 0)) not in (25, 50, 100):

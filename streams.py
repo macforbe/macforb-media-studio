@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Print ffmpeg stream-mapping/audio args (one per line) for encode.sh.
 
-Choices come from config.json (Settings → Audio / Subtitles):
+Choices come from config.json (Settings → Encoding → Movies or TV: Audio / Subtitles; a TV episode
+uses the TV settings when TV has its own, 1.45.0):
   - video: first real video stream (cover art skipped)
   - audio: languages you keep + tracks with no language tag; the film's original-language
            (first) track: for Asian originals (anime...), always, or never. If nothing would be
            kept, the first track is kept so a file never ends up silent.
            Lossless (TrueHD, DTS, FLAC, PCM...): "convert" 6.1/7.1 -> AAC 7.1 768k, 5.1 -> EAC3 640k,
-           stereo -> AAC 256k; "small" 7.1/5.1 -> EAC3 5.1 448k, stereo -> AAC 192k; "keep" copies them.
+           stereo -> AAC 256k; "small" 7.1/5.1 -> EAC3 5.1 448k, stereo -> AAC 192k; "keep" copies them;
+           "custom" uses your own format and bitrate per layout (core.lossless_conversion, 1.45.0).
            Already-lossy tracks (AAC/AC3/EAC3/Opus) are copied untouched.
            Commentary tracks are dropped unless you keep them.
-           Optionally adds a stereo AAC 192k track (from the main track) when only surround is kept.
+           Optionally adds a stereo track (from the main track) when only surround is kept: AAC 192k
+           unless Settings → Audio picks another format/bitrate for it.
   - subtitles: languages you keep (+ untagged), optionally only forced ones, without SDH,
            without picture-based (PGS/VobSub) ones.
   - attachments (fonts for styled subs): kept for mkv
@@ -24,7 +27,7 @@ source_file, output_ext = sys.argv[1], sys.argv[2]
 info = json.loads(subprocess.run(
     ["ffprobe", "-v", "error", "-show_streams", "-of", "json", source_file],
     capture_output=True, text=True, check=True).stdout)
-cfg = core.load_config()
+cfg = core.config_for(source_file)
 audio_settings, subtitle_settings = cfg["audio"], cfg["subtitles"]
 A_LANGS = {core.lang_code(language) for language in audio_settings["languages"]}
 S_LANGS = {core.lang_code(language) for language in subtitle_settings["languages"]}
@@ -76,23 +79,24 @@ for stream in streams:
     elif stream_type == "audio" and stream_index in kept_ids:
         args += ["-map", f"0:{stream_index}"]
         codec, channels = stream.get("codec_name", ""), int(stream.get("channels", 2))
-        if codec.startswith(LOSSLESS) and audio_settings["lossless"] != "keep":
-            if audio_settings["lossless"] == "small":
-                conversion = ("eac3", "448k", "6") if channels >= 3 else ("aac", "192k", None)
-            else:
-                # 6.1 is remixed to 7.1 (ffmpeg's AAC has no proper 6.1 layout)
-                conversion = ("aac", "768k", "8") if channels >= 7 else ("eac3", "640k", "6") if channels >= 3 else ("aac", "256k", None)
-            args += [f"-c:a:{out_a}", conversion[0], f"-b:a:{out_a}", conversion[1]]
-            if conversion[2]:
-                args += [f"-ac:a:{out_a}", conversion[2]]
+        conversion = core.lossless_conversion(channels, audio_settings) if codec.startswith(LOSSLESS) else None
+        if conversion:
+            encoder, bitrate, out_channels, new_title = conversion
+            args += [f"-c:a:{out_a}", encoder]
+            if bitrate:
+                args += [f"-b:a:{out_a}", bitrate]
+            if out_channels:
+                args += [f"-ac:a:{out_a}", out_channels]
+            if encoder == "libopus" and int(out_channels or channels) > 2:
+                args += [f"-mapping_family:a:{out_a}", "1"]     # Opus surround: the standard channel order
             # the old name ("DTS-HD MA / 7.1 ...") would now be wrong: name it after what it became
-            layout = {"8": "7.1", "6": "5.1"}.get(conversion[2] or "", "Stereo")
-            args += [f"-metadata:s:a:{out_a}", f"title={conversion[0].upper()} {layout}"]
+            args += [f"-metadata:s:a:{out_a}", f"title={new_title}"]
         out_a += 1
         if stereo_from is not None and stream_index == kept_audio[-1]["index"]:   # right after the last audio track
-            args += ["-map", f"0:{stereo_from['index']}", f"-c:a:{out_a}", "aac", f"-b:a:{out_a}", "192k",
+            stereo_encoder, stereo_bitrate, stereo_title = core.extra_stereo_track(audio_settings)
+            args += ["-map", f"0:{stereo_from['index']}", f"-c:a:{out_a}", stereo_encoder, f"-b:a:{out_a}", stereo_bitrate,
                      f"-ac:a:{out_a}", "2", f"-disposition:a:{out_a}", "0",
-                     f"-metadata:s:a:{out_a}", "title=AAC Stereo"]
+                     f"-metadata:s:a:{out_a}", f"title={stereo_title}"]
             out_a += 1
     elif stream_type == "subtitle":
         disposition, language = stream.get("disposition", {}), lang(stream)

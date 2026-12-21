@@ -7,7 +7,7 @@ read the file itself; most start with a plain-English docstring.
 
 | File | Lines | Job |
 |---|---|---|
-| `macenc_core.py` | ~1400 | **The heart.** `VERSION` (the only place the version lives), `DEFAULTS` + `load_config()`, the data-folder logic + `DATA_ITEMS`, the SQLite queue and scan history (`db()`), folder scanning, `pick`, `quality`, worker env, Plex refresh, and the CLI the shell scripts call. Read its module docstring first. |
+| `macenc_core.py` | ~1400 | **The heart.** `VERSION` (the only place the version lives), `DEFAULTS` + `load_config()`, the data-folder logic + `DATA_ITEMS`, the SQLite queue and scan history (`db()`), folder scanning, `pick`, `quality`, per-kind settings (`kind_of`, `config_for`: TV may have its own, 1.45.0), audio formats (`AUDIO_CODECS`, `lossless_conversion`), worker env, Plex refresh, and the CLI the shell scripts call. Read its module docstring first. |
 | `macenc_features.py` | ~260 | The plug-in system: `Feature` base class, loads `features/*.py`, draws settings fields, routes, tabs, jobs, and dispatches hooks. |
 | `macenc_security.py` | ~590 | Login (single user), sessions/cookies, 2FA (TOTP), captcha, CSRF, security log, CrowdSec/fail2ban integration, IP handling. |
 | `macenc_library.py` | ~380 | Library scanning beyond the queue: titles, seasons/episodes, what feeds the Movies/TV tabs and details pages. |
@@ -67,7 +67,7 @@ read the file itself; most start with a plain-English docstring.
 | `features/keep_originals.py` | The optional safety net: move originals to `.macenc-originals`, keep 14 days, restore/re-encode. |
 | `features/legal.py` | Public /privacy, /cookies, /terms pages. |
 | `features/local_posters.py` | Posters without Radarr/Sonarr: local artwork, MKV/MP4 covers, TMDB, or a frame from the video. |
-| `features/music.py` | Music (1.43.0): music folders scanned like movies/TV, re-encoded on the CPU to the format and bitrate picked in two menus (Opus/AAC/MP3/FLAC, 96k–320k; Opus 192k by default, 1.44.0), optional read-only Lidarr connection, the "Music" tab. |
+| `features/music.py` | Music (1.43.0): music folders scanned like movies/TV, re-encoded on the CPU to the format, bitrate, sample rate, channels and FLAC level picked on Settings → Encoding → Music (Opus 192k by default; core.music_args builds the ffmpeg options, 1.45.0), optional read-only Lidarr connection, the "Music" tab. |
 | `features/new.py` | The "New" tab: recently added movies/shows. |
 | `features/reencode_check.py` | Re-encode detection (1.38.0): bits per pixel + the encoder name in the file's metadata + bytes per second of runtime, through the "exclude" hook. Warn-only by default. |
 | `features/plex_schedule.py` | When Plex analyses new files (default 2–7 am, one at a time). |

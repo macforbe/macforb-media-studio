@@ -206,6 +206,15 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
   .setnav button small { display: block; font-size: 11.5px; color: var(--muted); }
   .setbody { display: grid; gap: 14px; }
   .setbody .card.set { grid-column: 1 / -1 !important; }
+  /* Settings → Encoding: Movies / TV shows / Music / All files (1.45.0) */
+  .enc-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border: 1px solid var(--line);
+               border-radius: 16px; background: var(--panel); }
+  .enc-kinds.hidden { display: none; }
+  .enc-kinds button { background: none; color: #c7c7cc; padding: 8px 16px; border-radius: 12px; font-weight: 600; }
+  .enc-kinds button.on { background: var(--accent); color: #fff; }
+  .enc-kinds span { margin-left: 6px; }
+  .acust { display: grid; grid-template-columns: max-content minmax(0, 1fr) minmax(0, 12em); gap: 6px 10px; align-items: center; margin: 6px 0; }
+  .acust select { width: 100%; }
   @media (max-width: 760px) { .setwrap { grid-template-columns: 1fr; } .setnav { position: static; grid-auto-flow: column; overflow-x: auto; } }
   /* Phones and narrow windows: the top bar wraps onto two lines (name + Log out, then the tabs, which
      scroll sideways inside the bar), and the pages use less padding, so nothing is wider than the screen. */
@@ -534,6 +543,13 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
     <nav class="setnav" id="setNav"></nav>
     <div class="setbody">
     <div class="muted small">All settings are saved in <code>config.json</code> in macenc's data folder (<code>mediaenc doctor</code> shows where), which you can also edit by hand. Changes apply from the next file a GPU picks up.</div>
+    <div class="enc-kinds hidden" id="encKinds" role="tablist" aria-label="What these encoding settings are for">
+      <button type="button" data-enc-view="movies" role="tab">Movies</button>
+      <button type="button" data-enc-view="tv" role="tab">TV shows</button>
+      <button type="button" data-enc-view="music" role="tab">Music</button>
+      <button type="button" data-enc-view="all" role="tab">All files</button>
+      <span class="muted small" id="encKindsHelp"></span>
+    </div>
     <section class="setbody" id="setCards">
       <div class="card set">
         <h2>General</h2>
@@ -562,9 +578,17 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
         <div class="help" id="bkInfo"></div>
         <div><button class="primary" data-save="backup">Save</button></div>
       </div>
-      <div class="card set" style="grid-column: 1 / -1">
-        <h2>Encoding</h2>
-        <div class="help">Video is re-encoded to HEVC (H.265, 10-bit) on the GPU; resolution and HDR are kept. Changes apply to files encoded from now on; finished files aren't redone.</div>
+      <div class="card set" style="grid-column: 1 / -1" data-title="TV settings">
+        <h2>TV shows</h2>
+        <label class="check"><input type="checkbox" id="tvSame"> Use the Movies settings for TV shows</label>
+        <div class="help">On: TV episodes are encoded exactly like movies. Turn it off to give TV its own video, audio and subtitle
+          settings below; they start as a copy of the Movies settings, so nothing changes until you change something.
+          A file counts as TV when it is in one of your TV watch folders (Settings → Library → Watch folders).</div>
+        <div class="help" id="tvSameNote"></div>
+      </div>
+      <div class="card set" style="grid-column: 1 / -1" data-title="Video" data-per-kind>
+        <h2>Video <span class="muted small" data-kind-name></span></h2>
+        <div class="help">Video is re-encoded on the GPU (HEVC, or AV1 on cards that can); resolution and HDR are kept. Changes apply to files encoded from now on; finished files aren't redone.</div>
         <div class="grid g4" id="ePresets"></div>
         <div id="eStats" class="help"></div>
         <div id="eCustom" class="set hidden">
@@ -583,7 +607,9 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
           <label>Only encode files above this × the target bitrate<input type="number" step="0.1" min="1" max="4" id="eRatio"></label>
           <label>Keep a result only if it is at least this % smaller<input type="number" min="0" max="80" id="eMin"></label>
         </div><div class="help">Targets: 4K 8 Mb/s (HDR 10), 1080p 3.5, 720p 2. Lower the first number to also shrink files that are already fairly small (more work, smaller gains). Run a full rescan after changing it.</div></details>
-        <label class="check"><input type="checkbox" id="eAv1"> Use AV1 on graphics cards that can encode it</label>
+        <label>Video format
+          <select id="eAv1"><option value="1">AV1 on cards that can encode it, HEVC on the others (smallest files)</option>
+            <option value="0">HEVC (H.265, 10-bit) everywhere (plays on more TVs and boxes)</option></select></label>
         <div class="help">AV1 files are about 20–30% smaller than HEVC at the same picture quality. Only NVIDIA RTX 40-series and newer cards can encode it; each worker tests its card when it starts (see the badge on its Dashboard card), and cards that can't keep using HEVC. Turn this off to use HEVC everywhere: older TVs, phones and Plex players can't play AV1 directly, so Plex would have to convert it while you watch.</div>
         <div class="help" id="eAv1Cards"></div>
         <label class="check"><input type="checkbox" id="eAnim"> Compress animated films and shows more (recommended)</label>
@@ -593,7 +619,7 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
         <div class="two"><label>…if it saves at least this % of the file<input type="number" id="eAudioMin" min="1" max="50"></label>
           <div><button id="eAudioScan" style="margin-top:22px">Look for these files now</button></div></div>
         <div class="help" id="eAudioInfo"></div>
-        <div><button class="primary" data-save="encode">Save encoding</button></div>
+        <div><button class="primary" data-save="encode">Save video</button></div>
       </div>
       <div class="card set">
         <h2>Quality check</h2>
@@ -610,8 +636,8 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
         <div class="help">Guide: SSIM 0.98+ or VMAF 93+ looks the same as the original on a TV; under SSIM 0.96 or VMAF 90 you may see a difference in busy or dark scenes. Scores are never checked for files where only the audio changed.</div>
         <div><button class="primary" data-save="quality">Save quality check</button></div>
       </div>
-      <div class="card set">
-        <h2>Audio</h2>
+      <div class="card set" data-title="Audio" data-per-kind>
+        <h2>Audio <span class="muted small" data-kind-name></span></h2>
         <label>Languages to keep <span class="muted small">(codes like eng, spa, fre, ger, jpn; tracks with no language are always kept)</span><input type="text" id="aLangs" placeholder="eng"></label>
         <label>The film's original-language track
           <select id="aOrig"><option value="asian">Keep it for Japanese/Korean/Chinese films (anime) or when none of my languages exist (recommended)</option>
@@ -619,14 +645,26 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
         <label>Lossless audio (TrueHD, DTS-HD, FLAC, PCM — often 3–6 GB per film)
           <select id="aLoss"><option value="convert">Convert: EAC3 5.1 640k / AAC 7.1 768k (recommended: sounds the same on home systems)</option>
             <option value="small">Smaller: EAC3 5.1 448k (7.1 becomes 5.1)</option>
-            <option value="keep">Keep lossless (biggest; for high-end audio systems)</option></select></label>
+            <option value="keep">Keep lossless (biggest; for high-end audio systems)</option>
+            <option value="custom">Custom: pick the format and bitrate for each kind of track yourself</option></select></label>
+        <div id="aCustom" class="hidden">
+          <div class="help">What a lossless track becomes, by how many channels it has. EAC3 and AC3 hold at most 5.1, so a 7.1 track
+            becomes 5.1 in them. FLAC stays lossless (only a little smaller); "Keep as it is" copies the track untouched.
+            Opus is the smallest for the sound but some Plex players have to convert it while you watch.</div>
+          <div class="acust">
+            <span class="muted small">Stereo</span><select id="aCusStereoCodec" data-acodec="aCusStereoRate"></select><select id="aCusStereoRate"></select>
+            <span class="muted small">5.1</span><select id="aCus51Codec" data-acodec="aCus51Rate"></select><select id="aCus51Rate"></select>
+            <span class="muted small">7.1 / 6.1</span><select id="aCus71Codec" data-acodec="aCus71Rate"></select><select id="aCus71Rate"></select>
+          </div>
+        </div>
         <label class="check"><input type="checkbox" id="aComm"> Keep commentary tracks</label>
-        <label class="check"><input type="checkbox" id="aStereo"> Also add a stereo AAC track when a file has only surround audio <span class="muted small">(~150–200 MB per film; helps older streaming boxes and can make dialogue clearer on TV speakers)</span></label>
+        <label class="check"><input type="checkbox" id="aStereo"> Also add a stereo track when a file has only surround audio <span class="muted small">(~150–200 MB per film; helps older streaming boxes and can make dialogue clearer on TV speakers)</span></label>
+        <div class="acust"><span class="muted small">Stereo track as</span><select id="aStCodec" data-acodec="aStRate"></select><select id="aStRate"></select></div>
         <div class="help">Atmos is carried inside TrueHD and is lost when converting; choose "Keep lossless" if you have an Atmos system. Already-compressed tracks (AC3, EAC3, AAC, DTS core… ) are copied as they are.</div>
         <div><button class="primary" data-save="audio">Save audio</button></div>
       </div>
-      <div class="card set">
-        <h2>Subtitles</h2>
+      <div class="card set" data-title="Subtitles" data-per-kind>
+        <h2>Subtitles <span class="muted small" data-kind-name></span></h2>
         <label>Languages to keep<input type="text" id="sLangs" placeholder="eng"></label>
         <label class="check"><input type="checkbox" id="sUnk"> Keep subtitles with no language tag</label>
         <label class="check"><input type="checkbox" id="sSdh"> Keep SDH / hearing-impaired subtitles</label>
@@ -1663,16 +1701,26 @@ function featureFieldHtml(f, field) {
 function renderFeatureSettings() {
   document.querySelectorAll("[data-feature-card]").forEach(c => c.remove());
   for (const f of featureList.filter(f => f.section && f.fields.length)) {
-    const card = document.createElement("div");
-    card.className = "card set"; card.dataset.featureCard = f.name;
-    card.innerHTML = `<h2>${esc(f.title)}</h2>${f.description ? `<div class="help">${esc(f.description)}</div>` : ""}
-      ${f.fields.filter(field => field.switch).map(field => featureFieldHtml(f, field)).join("")}
-      <div class="sw-dim">${f.fields.filter(field => !field.switch).map(field => featureFieldHtml(f, field)).join("")}
-      <div><button class="primary" data-feature-save="${esc(f.name)}">Save</button></div></div>`;
-    $("setCards").appendChild(card);
-    if (f.name === "themes") themeBuilder(card);       // the "create your own theme" form under the picker
-    const page = SECTIONS.find(s => s[0] === f.settings_page) || SECTIONS.find(s => s[0] === "integrations");
-    if (!page[3].includes(f.title)) page[3].push(f.title);
+    // A field with "card" goes on a card of its own (e.g. Music's Lidarr fields on Integrations, 1.45.0);
+    // the rest make up the feature's main card. Each card's Save saves the whole feature.
+    const groups = [{title: f.title, page: f.settings_page, main: true, fields: f.fields.filter(field => !field.card)}];
+    for (const field of f.fields.filter(field => field.card)) {
+      let group = groups.find(g => g.title === field.card);
+      if (!group) groups.push(group = {title: field.card, page: field.page || f.settings_page, fields: []});
+      group.fields.push(field);
+    }
+    for (const group of groups.filter(g => g.fields.length)) {
+      const card = document.createElement("div");
+      card.className = "card set"; card.dataset.featureCard = f.name;
+      card.innerHTML = `<h2>${esc(group.title)}</h2>${group.main && f.description ? `<div class="help">${esc(f.description)}</div>` : ""}
+        ${group.fields.filter(field => field.switch).map(field => featureFieldHtml(f, field)).join("")}
+        <div class="sw-dim">${group.fields.filter(field => !field.switch).map(field => featureFieldHtml(f, field)).join("")}
+        <div><button class="primary" data-feature-save="${esc(f.name)}">Save</button></div></div>`;
+      $("setCards").appendChild(card);
+      if (f.name === "themes" && group.main) themeBuilder(card);   // the "create your own theme" form under the picker
+      const page = SECTIONS.find(s => s[0] === group.page) || SECTIONS.find(s => s[0] === "integrations");
+      if (!page[3].includes(group.title)) page[3].push(group.title);
+    }
   }
   addBrowseButtons($("setCards"));
   showSection(localStorage.getItem("macenc.section") || "library");
@@ -2233,9 +2281,10 @@ $("tabDash").onclick = () => showTab("dash");
 $("tabSet").onclick = () => showTab("set");
 
 // ---- settings menus ----
+let settings = null;        // what /api/settings returned (declared before showSection, which reads it)
 const SECTIONS = [
   ["library", "Library", "Folders, scanning, queue, movie list", ["Watch folders", "Scanning", "Queue behaviour", "Movie list"]],
-  ["encoding", "Encoding", "Quality, audio, subtitles", ["Encoding", "Quality check", "Audio", "Subtitles"]],
+  ["encoding", "Encoding", "Movies, TV, music: video, audio, subtitles", ["TV settings", "Video", "Audio", "Subtitles", "Quality check"]],
   ["gpus", "GPUs & machines", "Cards, other PCs, temperature", ["Machines & GPUs", "GPU temperature"]],
   ["integrations", "Integrations", "Plex, Radarr/Sonarr, Bazarr, popularity, AI", ["Plex", "Radarr / Sonarr", "Bazarr", "Popularity: 4K or 1080p", "AI helper"]],
   ["notify", "Notifications", "Daily email", ["Daily email"]],
@@ -2244,20 +2293,49 @@ const SECTIONS = [
   ["account", "Account", "Password, two-factor", ["Account"]],
   ["security", "Security", "Captcha, logs, CrowdSec", ["Security"]],
 ];
-const cardTitle = c => c.querySelector("h2")?.textContent.trim();
+const cardTitle = c => c.dataset.title || c.querySelector("h2")?.textContent.trim();
+// Settings → Encoding is split by what is encoded (1.45.0): Movies, TV shows, Music, and the settings
+// for All files. Movies and TV share the Video/Audio/Subtitles cards: on TV they show TV's own settings.
+const ENC_VIEWS = {movies: ["Video", "Audio", "Subtitles"], tv: ["TV settings", "Video", "Audio", "Subtitles"], music: ["Music"]};
+const ENC_HELP = {movies: "How movies are encoded.", tv: "How TV episodes are encoded.",
+                  music: "How music files are encoded (on the CPU).", all: "Settings that apply to every file."};
+let encView = localStorage.getItem("macenc.encView") || "movies";
+const encViewOf = title => Object.keys(ENC_VIEWS).find(v => ENC_VIEWS[v].includes(title)) || "all";
 function showSection(id) {
   const sec = SECTIONS.find(s => s[0] === id) || SECTIONS[0];
-  document.querySelectorAll("#setCards > .card").forEach(c => c.classList.toggle("hidden", !sec[3].includes(cardTitle(c))));
+  const encoding = sec[0] === "encoding";
+  const tvOwn = !!(settings && settings.tv && !settings.tv.same_as_movies);
+  document.querySelectorAll("#setCards > .card").forEach(c => {
+    const title = cardTitle(c);
+    let shown = sec[3].includes(title);
+    if (shown && encoding) {
+      shown = encView === "all" ? encViewOf(title) === "all" : ENC_VIEWS[encView].includes(title);
+      if (encView === "tv" && c.hasAttribute("data-per-kind") && !tvOwn) shown = false;   // TV uses the Movies settings
+    }
+    c.classList.toggle("hidden", !shown);
+  });
+  $("encKinds").classList.toggle("hidden", !encoding);
+  document.querySelectorAll("#encKinds [data-enc-view]").forEach(b => {
+    b.classList.toggle("on", b.dataset.encView === encView); b.setAttribute("aria-selected", b.dataset.encView === encView);
+  });
+  $("encKindsHelp").textContent = ENC_HELP[encView] || "";
+  document.querySelectorAll("[data-kind-name]").forEach(x => x.textContent = encView === "tv" ? "for TV shows" : "for movies");
   document.querySelectorAll("#setNav button").forEach(b => b.classList.toggle("on", b.dataset.sec === sec[0]));
   localStorage.setItem("macenc.section", sec[0]);
   window.scrollTo({top: 0});
 }
+function showEncView(view) {
+  encView = ENC_VIEWS[view] || view === "all" ? view : "movies";
+  localStorage.setItem("macenc.encView", encView);
+  if (settings) fillKindCards(settings);
+  showSection("encoding");
+}
+$("encKinds").addEventListener("click", e => { const b = e.target.closest("[data-enc-view]"); if (b) showEncView(b.dataset.encView); });
 $("setNav").innerHTML = SECTIONS.map(s => `<button data-sec="${s[0]}">${esc(s[1])}<small>${esc(s[2])}</small></button>`).join("");
 $("setNav").addEventListener("click", e => { const b = e.target.closest("button[data-sec]"); if (b) showSection(b.dataset.sec); });
 showSection(localStorage.getItem("macenc.section") || "library");
 
 // ---- settings ----
-let settings = null;
 const when = t => t ? new Date(+t * 1000).toLocaleString() : "never";
 function folderRow(listId, value) {
   const d = document.createElement("div"); d.className = "frow";
@@ -2290,7 +2368,6 @@ async function loadSettings() {
     `Last sent: ${esc(s.status.mail_last_sent || "never")}` + (s.status.mail_last_error ? `<br><span class="err">${esc(s.status.mail_last_error)}</span>` : "");
   $("accUser").textContent = `Logged in as ${s.account.username}.`;
   $("gTemp").value = s.paths.temp; $("gOwner").value = s.about.owner;
-  renderPresets(s);
   renderTfa(s.account);
   $("secCap").value = s.security.captcha_after; $("secProx").value = s.security.trusted_proxies.join(", ");
   $("secLog").checked = s.security.access_log; $("csOn").checked = s.security.crowdsec.enabled;
@@ -2298,13 +2375,6 @@ async function loadSettings() {
   $("secLogs").innerHTML = `Logs: <code>${esc(s.security_logs.access)}</code> (nginx format) and <code>${esc(s.security_logs.auth)}</code> (logins).`;
   loadGuides();
   $("lThumbs").checked = s.library.thumbnails; $("lSize").value = s.library.thumb_size; $("lPer").value = s.library.per_page;
-  const c = s.encode.custom;
-  $("cCq4k").value = c.cq_4k; $("cCq1080").value = c.cq_1080p; $("cCq720").value = c.cq_720p;
-  $("cM4s").value = c.max_4k_sdr; $("cM4h").value = c.max_4k_hdr; $("cM1080").value = c.max_1080p; $("cM720").value = c.max_720p;
-  $("eRatio").value = s.encode.skip_ratio; $("eMin").value = s.encode.min_saving;
-  $("eAv1").checked = s.encode.av1 !== false;
-  $("eAnim").checked = s.encode.animation !== false; $("eAudioOnly").checked = s.encode.audio_only !== false;
-  $("eAudioMin").value = s.encode.audio_only_min_saving;
   $("hOn").checked = s.heat.enabled; $("hPause").value = s.heat.pause_at; $("hResume").value = s.heat.resume_at; heatLabels();
   const qk = s.quality_check;
   $("qkOn").checked = qk.enabled; $("qkSecs").value = qk.seconds; $("qkLow").value = qk.on_low; $("qkSsim").value = qk.min_ssim; $("qkVmaf").value = qk.min_vmaf;
@@ -2315,10 +2385,7 @@ async function loadSettings() {
   fillFeatureSettings(s);
   $("bkOn").checked = s.backup.enabled; $("bkFolder").value = s.backup.folder; $("bkTime").value = s.backup.time; $("bkKeep").value = s.backup.keep;
   loadHistory();
-  $("aLangs").value = s.audio.languages.join(", "); $("aOrig").value = s.audio.original; $("aLoss").value = s.audio.lossless;
-  $("aComm").checked = s.audio.commentary; $("aStereo").checked = !!s.audio.add_stereo;
-  $("sLangs").value = s.subtitles.languages.join(", "); $("sUnk").checked = s.subtitles.unknown; $("sSdh").checked = s.subtitles.sdh;
-  $("sImg").checked = s.subtitles.image; $("sForced").checked = s.subtitles.forced_only;
+  fillKindCards(s);
   $("iOn").checked = s.ai.enabled; $("iUrl").value = s.ai.url; $("iModel").value = s.ai.model; $("iKeyFile").value = s.ai.key_file;
   $("iNoThink").checked = s.ai.no_thinking !== false;
   if ($("iPreset").options.length === 1) Object.entries(s.ai_presets).forEach(([k, v]) => $("iPreset").add(new Option(k, k)));
@@ -2445,9 +2512,59 @@ document.addEventListener("click", e => {
 });
 $("iTest").onclick = () => busy($("iTest"), async () => { await api("/api/settings", saveBody.ai()); return (await api("/api/ai/test", {})).message; });
 $("rTest").onclick = () => busy($("rTest"), async () => { await api("/api/settings", saveBody.arr()); return (await api("/api/arr/test", {})).message; });
+// The settings the Video/Audio/Subtitles cards show: TV's own on the TV page (once TV has its own), else Movies'.
+const kindSettings = s => (encView === "tv" && s.tv && !s.tv.same_as_movies) ? s.tv : s;
+function fillKindCards(s) {
+  const k = kindSettings(s);
+  renderPresets(s, k);
+  const c = k.encode.custom;
+  $("cCq4k").value = c.cq_4k; $("cCq1080").value = c.cq_1080p; $("cCq720").value = c.cq_720p;
+  $("cM4s").value = c.max_4k_sdr; $("cM4h").value = c.max_4k_hdr; $("cM1080").value = c.max_1080p; $("cM720").value = c.max_720p;
+  $("eRatio").value = k.encode.skip_ratio; $("eMin").value = k.encode.min_saving;
+  $("eAv1").value = k.encode.av1 !== false ? "1" : "0";
+  $("eAnim").checked = k.encode.animation !== false; $("eAudioOnly").checked = k.encode.audio_only !== false;
+  $("eAudioMin").value = k.encode.audio_only_min_saving;
+  $("aLangs").value = k.audio.languages.join(", "); $("aOrig").value = k.audio.original; $("aLoss").value = k.audio.lossless;
+  $("aComm").checked = k.audio.commentary; $("aStereo").checked = !!k.audio.add_stereo;
+  const custom = k.audio.custom || {};
+  fillAudioMenu("aCusStereoCodec", Object.keys(s.audio_codecs), custom.stereo);
+  fillAudioMenu("aCus51Codec", Object.keys(s.audio_codecs), custom.surround51);
+  fillAudioMenu("aCus71Codec", Object.keys(s.audio_codecs), custom.surround71);
+  fillAudioMenu("aStCodec", s.extra_stereo_codecs, k.audio.extra_stereo);
+  $("aCustom").classList.toggle("hidden", $("aLoss").value !== "custom");
+  $("sLangs").value = k.subtitles.languages.join(", "); $("sUnk").checked = k.subtitles.unknown; $("sSdh").checked = k.subtitles.sdh;
+  $("sImg").checked = k.subtitles.image; $("sForced").checked = k.subtitles.forced_only;
+  $("tvSame").checked = !s.tv || s.tv.same_as_movies !== false;
+  $("tvSameNote").textContent = $("tvSame").checked ? "TV shows use the Movies settings now." : "TV shows have their own settings: change them below.";
+}
+// A format menu and the bitrate menu beside it (named in data-acodec): the bitrates follow the format.
+function fillAudioMenu(codecId, codecs, picked) {
+  const codecMenu = $(codecId), codecsInfo = settings.audio_codecs;
+  codecMenu.innerHTML = codecs.map(name => `<option value="${esc(name)}">${esc(codecsInfo[name].label)}</option>`).join("");
+  codecMenu.value = (picked && codecs.includes(picked.codec)) ? picked.codec : codecs[0];
+  fillBitrates(codecMenu, picked && picked.bitrate);
+}
+function fillBitrates(codecMenu, wanted) {
+  const rateMenu = $(codecMenu.dataset.acodec), rates = settings.audio_codecs[codecMenu.value].bitrates;
+  rateMenu.innerHTML = rates.length ? rates.map(r => `<option value="${esc(r)}">${esc(r.replace("k", " kbps"))}</option>`).join("")
+                                    : `<option value="">no bitrate (lossless)</option>`;
+  rateMenu.disabled = !rates.length;
+  rateMenu.value = rates.includes(wanted) ? wanted : (rates.includes(rateMenu.dataset.last) ? rateMenu.dataset.last : rates[Math.floor(rates.length / 2)] || "");
+}
+document.addEventListener("change", e => {
+  if (e.target.matches("select[data-acodec]")) fillBitrates(e.target);
+  if (e.target.id === "aLoss") $("aCustom").classList.toggle("hidden", e.target.value !== "custom");
+});
+$("tvSame").addEventListener("change", async e => {
+  try {
+    const r = await api("/api/settings", {tv: {same_as_movies: e.target.checked}});
+    toast(e.target.checked ? "TV shows now use the Movies settings." : "TV shows have their own settings now (a copy of the Movies settings to start).");
+    await loadSettings(); showSection("encoding");
+  } catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
+});
 let encPreset = "balanced";
-function renderPresets(s) {
-  encPreset = s.encode.preset;
+function renderPresets(s, k = s) {
+  encPreset = k.encode.preset;
   const p = s.encode_presets;
   const cards = Object.entries(p).map(([k, v]) => ({k, label: v.label, about: v.about,
       detail: `CQ ${v.cq_4k}/${v.cq_1080p}/${v.cq_720p} · caps ${v.max_4k_sdr}–${v.max_4k_hdr} / ${v.max_1080p} / ${v.max_720p} Mb/s`}))
@@ -2456,8 +2573,8 @@ function renderPresets(s) {
       <input type="radio" name="preset" value="${c.k}" ${c.k === encPreset ? "checked" : ""}><b>${esc(c.label)}</b>
       <span class="small">${esc(c.about)}</span><span class="muted small">${esc(c.detail)}</span></label>`).join("");
   $("eCustom").classList.toggle("hidden", encPreset !== "custom");
-  const st = s.encode_stats;
-  $("eStats").textContent = st.saving != null ? `So far: ${st.files} files encoded, ${st.saving}% smaller on average.` : "";
+  const st = (s.encode_stats_by_kind || {})[encView === "tv" ? "tv" : "movies"] || {};
+  $("eStats").textContent = st.saving != null ? `So far: ${st.files} ${encView === "tv" ? "episodes" : "movies"} encoded, ${st.saving}% smaller on average.` : "";
 }
 document.addEventListener("click", e => {
   const l = e.target.closest("[data-preset]"); if (!l) return;
@@ -2518,17 +2635,24 @@ function renderGuide() {
   $("guide").innerHTML = h;
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-guide]"); if (b) { guideSel = b.dataset.guide; renderGuide(); } });
+// On the TV page (with TV's own settings on) a card saves into TV's settings, else into the Movies settings.
+const forKind = (section, body) => (encView === "tv" && settings && settings.tv && !settings.tv.same_as_movies)
+  ? {tv: {[section]: body}} : {[section]: body};
 const saveBody = {
   security: () => ({security: {captcha_after: $("secCap").value, trusted_proxies: $("secProx").value, access_log: $("secLog").checked,
                                crowdsec: {enabled: $("csOn").checked, url: $("csUrl").value, api_key: $("csKey").value}}}),
   library: () => ({library: {thumbnails: $("lThumbs").checked, thumb_size: $("lSize").value, per_page: +$("lPer").value}}),
-  encode: () => ({encode: {preset: encPreset, skip_ratio: $("eRatio").value, min_saving: $("eMin").value, av1: $("eAv1").checked,
+  encode: () => forKind("encode", {preset: encPreset, skip_ratio: $("eRatio").value, min_saving: $("eMin").value, av1: $("eAv1").value === "1",
     animation: $("eAnim").checked, audio_only: $("eAudioOnly").checked, audio_only_min_saving: $("eAudioMin").value,
     custom: {cq_4k: $("cCq4k").value, cq_1080p: $("cCq1080").value, cq_720p: $("cCq720").value, max_4k_sdr: $("cM4s").value,
-             max_4k_hdr: $("cM4h").value, max_1080p: $("cM1080").value, max_720p: $("cM720").value}}}),
-  audio: () => ({audio: {languages: $("aLangs").value, original: $("aOrig").value, lossless: $("aLoss").value, commentary: $("aComm").checked, add_stereo: $("aStereo").checked}}),
-  subtitles: () => ({subtitles: {languages: $("sLangs").value, unknown: $("sUnk").checked, sdh: $("sSdh").checked,
-                                 image: $("sImg").checked, forced_only: $("sForced").checked}}),
+             max_4k_hdr: $("cM4h").value, max_1080p: $("cM1080").value, max_720p: $("cM720").value}}),
+  audio: () => forKind("audio", {languages: $("aLangs").value, original: $("aOrig").value, lossless: $("aLoss").value, commentary: $("aComm").checked, add_stereo: $("aStereo").checked,
+    custom: {stereo: {codec: $("aCusStereoCodec").value, bitrate: $("aCusStereoRate").value},
+             surround51: {codec: $("aCus51Codec").value, bitrate: $("aCus51Rate").value},
+             surround71: {codec: $("aCus71Codec").value, bitrate: $("aCus71Rate").value}},
+    extra_stereo: {codec: $("aStCodec").value, bitrate: $("aStRate").value}}),
+  subtitles: () => forKind("subtitles", {languages: $("sLangs").value, unknown: $("sUnk").checked, sdh: $("sSdh").checked,
+                                         image: $("sImg").checked, forced_only: $("sForced").checked}),
   ai: () => ({ai: {enabled: $("iOn").checked, url: $("iUrl").value, model: $("iModel").value, key_file: $("iKeyFile").value,
                    api_key: $("iKey").value, searxng: $("iSearx").value, no_thinking: $("iNoThink").checked}}),
   arr: () => ({arr: {config_dir: $("rDir").value, stop_upgrades: $("rStopUp").checked, give_up_days: $("rGiveUp").value, radarr: {url: $("rUrl").value, api_key: $("rKey").value},
@@ -2859,9 +2983,10 @@ document.addEventListener("click", e => {
   const b = e.target.closest("button[data-goto]"); if (!b) return;
   showTab("set");
   const sec = SECTIONS.find(s => s[3].includes(b.dataset.goto));
-  if (sec) showSection(sec[0]);
-  setTimeout(() => { const h = [...document.querySelectorAll("#settings h2")].find(h => h.textContent.trim() === b.dataset.goto);
-    h && h.scrollIntoView({behavior: "smooth", block: "start"}); }, 300);
+  if (sec && sec[0] === "encoding") showEncView(encView === "tv" && ENC_VIEWS.tv.includes(b.dataset.goto) ? "tv" : encViewOf(b.dataset.goto));
+  else if (sec) showSection(sec[0]);
+  setTimeout(() => { const card = [...document.querySelectorAll("#setCards > .card")].find(c => cardTitle(c) === b.dataset.goto);
+    card && card.scrollIntoView({behavior: "smooth", block: "start"}); }, 300);
 });
 document.addEventListener("change", async e => {
   const el = e.target;

@@ -37,7 +37,7 @@
         <input type="password" id="musLidarrKey" placeholder="API key" autocomplete="off">
         <button type="button" id="musLidarrTest">Test Lidarr</button></div>
         <div class="help">Paste the address and the key from Lidarr → Settings → General, then Test.
-        Saved in Settings → Integrations → Music.</div><div id="musLidarrMsg"></div>`;
+        Saved in Settings → Integrations → Lidarr.</div><div id="musLidarrMsg"></div>`;
       box.querySelector("#musLidarrTest").onclick = async e => {
         const url = box.querySelector("#musLidarrUrl").value.trim();
         const key = box.querySelector("#musLidarrKey").value.trim();
@@ -52,7 +52,7 @@
     renderFormatMenus(chosen);
   }
 
-  // The two menus: format and bitrate. Each saves at once (Settings → Integrations → Music shows the same).
+  // The two menus: format and bitrate. Each saves at once (Settings → Encoding → Music shows the same).
   function renderFormatMenus(chosen) {
     const formatMenu = $("musFormat"), bitrateMenu = $("musBitrate");
     // the bar is narrow: show the short name ("Opus (.opus)", "192 kbps"); the full text is the tooltip

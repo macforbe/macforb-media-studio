@@ -322,7 +322,7 @@ while true; do
     RUN_KIND=local          # audio needs no GPU: music always encodes on the worker's own CPU
   elif [ "$AUDIO_ONLY" = 1 ]; then
     # only the audio changes: a smaller saving is still worth keeping, and it runs on this PC
-    MINSAVE=$(python3 -I "$HERE/macenc_core.py" setting encode.audio_only_min_saving </dev/null)
+    MINSAVE=$(python3 -I "$HERE/macenc_core.py" setting encode.audio_only_min_saving "$SRC" </dev/null)   # (TV may have its own)
     [[ "$MINSAVE" =~ ^[0-9]+$ ]] || MINSAVE=5
     RUN_KIND=local
   fi
@@ -367,13 +367,14 @@ while true; do
   # audio-only shrink: the video is copied exactly as it is
   [ "$AUDIO_ONLY" = 1 ] && ENC=(-c:v copy)
   # music: no video stream at all, one audio stream in the chosen format. Tags are kept (-map_metadata 0).
+  # The audio options (encoder, bitrate or FLAC level, sample rate, channels) come from
+  # Settings → Encoding → Music via music-args (1.45.0), one per line.
   if [ "$MUSIC" = 1 ]; then
-    case "$MENCODER" in
-      flac)       ENC=(-vn -c:a flac -compression_level 8 -map_metadata 0) ;;      # lossless: no bitrate
-      aac)        ENC=(-vn -c:a aac -b:a "$MAXR" -map_metadata 0 -movflags +faststart) ;;
-      libmp3lame) ENC=(-vn -c:a libmp3lame -b:a "$MAXR" -map_metadata 0 -id3v2_version 3) ;;  # ID3v2.3: read by the most players
-      *)          ENC=(-vn -c:a libopus -b:a "$MAXR" -map_metadata 0) ;;
-    esac
+    mapfile -t MARGS < <(python3 -I "$HERE/macenc_core.py" music-args </dev/null)
+    if [ ${#MARGS[@]} -lt 2 ] || [ "${MARGS[0]}" != "-c:a" ]; then
+      MARGS=(-c:a libopus -b:a 192k)        # the settings couldn't be read: the default, Opus 192k
+    fi
+    ENC=(-vn "${MARGS[@]}" -map_metadata 0)
   fi
 
   # Save the original's video/audio details for the report before it can be replaced.
