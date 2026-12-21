@@ -381,6 +381,7 @@ class Encoder:
         worker_settings = core.workers().get(name, {})
         info = {"name": name, "card": card, "state": "stopped", "current": None,
                 "machine": worker_settings.get("machine"), "gpu_uuid": worker_settings.get("gpu_uuid", ""), "unit": unit,
+                "cpu": bool(worker_settings.get("cpu")),     # the CPU-only music worker (1.46.0)
                 "stop_after": (worker_state / "stop-after").exists(),
                 "autostart": systemctl("is-enabled", unit) == "enabled",
                 # can its GPU encode AV1 (tested when the worker starts; None = not tested yet), and the
@@ -459,10 +460,17 @@ class Encoder:
     def summary():
         done, skipped = core.read_done(), core.read_skipped()
         total = sum(1 for _ in core.CANDIDATES.open()) if core.CANDIDATES.exists() else 0
+        # newest first; movies and TV apart from music (the dashboard shows them on their own tabs, 1.46.0)
+        finished = list(done.items())[::-1]
+        videos = [item for item in finished if not core.MUSIC_EXT.search(item[0])][:15]
+        songs = [item for item in finished if core.MUSIC_EXT.search(item[0])][:30]
         recent = [{"name": os.path.basename(path), "file": path, "before": old_size, "after": new_size, "poster": poster_query(path)}
-                  for path, (old_size, new_size) in list(done.items())[-15:][::-1]]
+                  for path, (old_size, new_size) in videos]
+        recent_music = [{"name": os.path.basename(path), "file": path, "before": old_size, "after": new_size}
+                        for path, (old_size, new_size) in songs]
         return {"done": len(done), "skipped": len(skipped), "total": total,
-                "before": sum(old_size for old_size, _ in done.values()), "after": sum(new_size for _, new_size in done.values()), "recent": recent}
+                "before": sum(old_size for old_size, _ in done.values()), "after": sum(new_size for _, new_size in done.values()),
+                "recent": recent, "recent_music": recent_music}
 
     @staticmethod
     def log_tail(lines=40):
@@ -580,8 +588,8 @@ def worker_gpu(name, gpus, cfg=None):
     """The GPU a worker encodes on, from the stats list (by UUID; no UUID = the machine's first GPU)."""
     cfg = cfg or core.load_config()
     worker = core.workers(cfg).get(name)
-    if not worker:
-        return None
+    if not worker or worker.get("cpu"):
+        return None                        # the CPU-only music worker has no GPU (no temperature, no GPU watts)
     mine = [gpu for gpu in gpus if gpu.get("machine") == worker["machine"]]
     if worker.get("gpu_uuid"):
         return next((gpu for gpu in mine if gpu["uuid"] == worker["gpu_uuid"]), None)
@@ -1158,6 +1166,7 @@ def machines_info():
         "machines": [dict(machine, id=k, workers=[worker_id for worker_id, v in all_workers.items() if v["machine"] == k])
                      for k, machine in core.machines(cfg).items()],
         "workers": [{"id": k, "label": core.worker_label(k, cfg), "machine": v["machine"], "gpu_uuid": v.get("gpu_uuid", ""),
+                     "cpu": bool(v.get("cpu")),
                      "unit": v["unit"], "autostart": systemctl("is-enabled", v["unit"]) == "enabled",
                      "extra_watts": cfg["power"]["extra_watts"].get(k, 50)} for k, v in all_workers.items()],
         "app_key": str(core.APP_KEY), "app_pubkey": public_key_file.read_text().strip() if public_key_file.exists() else "",
@@ -1253,7 +1262,7 @@ def remove_worker(wid):
         raise ValueError("Unknown worker.")
     if systemctl("is-active", all_workers[wid]["unit"]) == "active":
         raise ValueError("Stop this GPU first (Stop, or Stop after this file), then untick it.")
-    if len(all_workers) == 1:
+    if not all_workers[wid].get("cpu") and sum(1 for worker in all_workers.values() if not worker.get("cpu")) == 1:
         raise ValueError("Keep at least one GPU.")
     systemctl("disable", all_workers[wid]["unit"])
     all_workers.pop(wid)
@@ -1262,6 +1271,40 @@ def remove_worker(wid):
     core.save_config(cfg)
     ENCODER.invalidate()
     return "GPU no longer used for encoding."
+
+
+def set_cpu_worker(turn_on):
+    """Settings → GPUs & machines → CPU worker for music (1.46.0). On: a worker with no graphics card is
+    added on this PC; from then on it does all the music and the GPU workers keep to movies and TV.
+    Off: it is removed (stop it first) and the GPU workers of this PC take music again."""
+    cfg = core.load_config()
+    all_machines, all_workers = core.machines(cfg), dict(core.workers(cfg))
+    worker_id = core.CPU_WORKER_ID
+    if turn_on:
+        if worker_id in all_workers:
+            return "The CPU music worker is already set up. Press Start on it on the Dashboard."
+        local_machine = next((machine_id for machine_id, machine in all_machines.items() if machine["type"] == "local"), None)
+        if not local_machine:
+            raise ValueError("This PC isn't in the machine list.")
+        all_workers[worker_id] = {"machine": local_machine, "cpu": True, "gpu_name": "CPU",
+                                  "unit": f"media-encode@{worker_id}.service"}
+        cfg["workers"] = all_workers
+        cfg.setdefault("machines", all_machines)
+        core.save_config(cfg)
+        systemctl("daemon-reload")
+        ENCODER.invalidate()
+        return ("CPU music worker added. Press Start on it (Dashboard → Encoding now). From now on it encodes all the "
+                "music and the GPUs keep to movies and TV.")
+    if worker_id not in all_workers:
+        return "There is no CPU music worker."
+    if systemctl("is-active", all_workers[worker_id]["unit"]) == "active":
+        raise ValueError("Stop the CPU music worker first (Dashboard → Encoding now → Stop), then switch it off.")
+    systemctl("disable", all_workers[worker_id]["unit"])
+    all_workers.pop(worker_id)
+    cfg["workers"] = all_workers
+    core.save_config(cfg)
+    ENCODER.invalidate()
+    return "CPU music worker removed. This PC's GPU workers encode music again."
 
 
 def set_worker_gpu(wid, uuid):
@@ -1883,6 +1926,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, {"id": worker_id, "message": f"Added worker {worker_id}. Press Start on it when you want it to encode."})
             if path == "/api/workers/remove":
                 return self.send(200, {"message": remove_worker(data.get("id"))})
+            if path == "/api/workers/cpu":
+                return self.send(200, {"message": set_cpu_worker(bool(data.get("on")))})
             if path == "/api/workers/gpu":
                 return self.send(200, {"message": set_worker_gpu(data.get("id"), data.get("gpu_uuid"))})
             if path == "/api/workers/autostart":

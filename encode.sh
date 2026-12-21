@@ -25,7 +25,8 @@ HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)   # the prog
 DATA=$(python3 -I "$HERE/macenc_core.py" data-dir) || { echo "can't find the data folder" >&2; exit 1; }   # settings and data
 WORKER="${WORKER:-local}"
 WENV=$(python3 -I "$HERE/macenc_core.py" worker-env "$WORKER") || { echo "unknown worker $WORKER" >&2; exit 1; }
-eval "$WENV"   # KIND (local/remote), GPU_UUID, GPU_LABEL, MACHINE; remote: RMT_SSH, rmt_ssh, RMT_TMP
+eval "$WENV"   # KIND (local/remote), GPU_UUID, GPU_LABEL, MACHINE, CPU_ONLY; remote: RMT_SSH, rmt_ssh, RMT_TMP
+CPU_ONLY=${CPU_ONLY:-0}   # 1 = the CPU-only music worker (1.46.0): no graphics card, only music
 LIST="${1:-$DATA/candidates.tsv}"
 MAX="${2:-999999}"
 STATE=$DATA/state                    # shared: claims/, pick.lock, last-scan
@@ -49,7 +50,12 @@ dur() {
   echo "$length"
 }
 
-if [ "$KIND" = local ]; then
+if [ "$CPU_ONLY" = 1 ]; then
+  # The CPU-only music worker: no graphics card at all, and a lower priority so the PC stays responsive
+  # and the GPU workers' own CPU work (decoding, copying) comes first.
+  export CUDA_VISIBLE_DEVICES=""
+  renice -n 10 $$ >/dev/null 2>&1
+elif [ "$KIND" = local ]; then
   # Pin to this worker's GPU only (cards that aren't ticked are never used)
   [ -n "$GPU_UUID" ] || { echo "no GPU chosen for worker $WORKER" >&2; exit 1; }
   nvidia-smi -L | grep -q "$GPU_UUID" || { echo "GPU $GPU_UUID ($GPU_LABEL) not found" >&2; exit 1; }
@@ -178,7 +184,9 @@ fi
 # A 0.2-second test encode, saved in state/<worker>/av1 for macenc_core.py (which codec to use,
 # Settings → Encoding → AV1) and for the dashboard.
 AV1_TEST="ffmpeg -hide_banner -nostdin -v error -f lavfi -i testsrc2=s=320x240:d=0.2 -pix_fmt p010le -c:v av1_nvenc -f null -"
-if [ "$KIND" = remote ]; then
+if [ "$CPU_ONLY" = 1 ]; then
+  echo 0 > "$WSTATE/av1"                  # no graphics card: nothing to test
+elif [ "$KIND" = remote ]; then
   rmt_ssh "env ${RMT_ENV}timeout 60 $AV1_TEST" </dev/null >/dev/null 2>&1 && echo 1 > "$WSTATE/av1" || echo 0 > "$WSTATE/av1"
 else
   timeout 60 $AV1_TEST </dev/null >/dev/null 2>&1 && echo 1 > "$WSTATE/av1" || echo 0 > "$WSTATE/av1"

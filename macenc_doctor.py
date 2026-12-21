@@ -200,7 +200,7 @@ def gpu_checks(cfg):
     pause_at = float(heat.get("pause_at", 85))
     machines = core.machines(cfg)
     workers = core.workers(cfg)
-    used_machines = {worker["machine"] for worker in workers.values()}
+    used_machines = {worker["machine"] for worker in workers.values() if not worker.get("cpu")}
     for machine_id, machine in machines.items():
         if machine_id not in used_machines:
             continue
@@ -213,8 +213,8 @@ def gpu_checks(cfg):
             continue
         uuids = {uuid: (name, temperature) for uuid, name, temperature in gpus}
         for worker_id, worker in workers.items():
-            if worker["machine"] != machine_id:
-                continue
+            if worker["machine"] != machine_id or worker.get("cpu"):
+                continue                       # (the CPU-only music worker has no GPU to check)
             uuid = worker.get("gpu_uuid")
             found = uuids.get(uuid) if uuid else (gpus[0][1], gpus[0][2]) if len(gpus) == 1 else None
             if not found:

@@ -210,6 +210,11 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
   .enc-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border: 1px solid var(--line);
                border-radius: 16px; background: var(--panel); }
   .enc-kinds.hidden { display: none; }
+  /* Dashboard tabs (1.46.0): one part of the dashboard at a time instead of one long page */
+  .dash-tabs { position: sticky; top: 0; z-index: 5; overflow-x: auto; flex-wrap: nowrap; }
+  .dash-tabs button { white-space: nowrap; }
+  .dash-tabs .n { color: inherit; opacity: .7; font-weight: 500; margin-left: 4px; }
+  #dash > [data-dtab].dhide { display: none; }
   .enc-kinds button { background: none; color: #c7c7cc; padding: 8px 16px; border-radius: 12px; font-weight: 600; }
   .enc-kinds button.on { background: var(--accent); color: #fff; }
   .enc-kinds span { margin-left: 6px; }
@@ -478,7 +483,17 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
       <div id="setupSteps"></div>
     </section>
 
-    <section class="group">
+    <!-- 1.46.0: the dashboard in tabs, one part at a time (the choice is kept in this browser) -->
+    <nav class="enc-kinds dash-tabs" id="dashTabs" role="tablist" aria-label="Dashboard parts">
+      <button type="button" data-dtab-btn="overview" role="tab">Overview</button>
+      <button type="button" data-dtab-btn="video" role="tab">Movies &amp; TV<span class="n" id="dtVideoN"></span></button>
+      <button type="button" data-dtab-btn="music" role="tab">Music<span class="n" id="dtMusicN"></span></button>
+      <button type="button" data-dtab-btn="system" role="tab">This PC</button>
+      <button type="button" data-dtab-btn="power" role="tab">Electricity</button>
+      <button type="button" data-dtab-btn="log" role="tab">Activity log</button>
+    </nav>
+
+    <section class="group" data-dtab="overview">
       <div class="ghead"><h2>Progress</h2><span class="muted small">How much of the library is done, and the space it has saved</span></div>
       <div class="grid g4" id="totals"></div>
       <div class="grid g2">
@@ -489,14 +504,14 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
       </div>
     </section>
 
-    <section class="group">
+    <section class="group" data-dtab="overview">
       <div class="ghead"><h2>Encoding now</h2><span class="muted small">What each worker is encoding, and how its graphics card is coping</span></div>
       <div class="heroes" id="workers"></div>
       <div class="grid g4" id="gpuCards"></div>
     </section>
 
-    <section class="group">
-      <div class="ghead"><h2>Files</h2><span class="muted small">What gets encoded next, and what just finished</span></div>
+    <section class="group" data-dtab="video">
+      <div class="ghead"><h2>Movies &amp; TV</h2><span class="muted small">What gets encoded next, and what just finished</span></div>
       <!-- poster shelves (1.27.0), scrolled sideways like the rows on an Apple TV home screen -->
       <div class="shelfhead"><h3>Up next <span class="muted" id="qCount"></span></h3><span class="muted small">Encoded before the backlog, left first</span>
         <button id="scanNow" class="right">Scan for new files</button></div>
@@ -514,12 +529,31 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
       <div class="card" id="qualityCard"><h2>Quality checks</h2><div class="muted">No encodes checked yet.</div></div>
     </section>
 
-    <section class="group">
+    <section class="group" data-dtab="music">
+      <div class="ghead"><h2>Music</h2><span class="muted small">Songs waiting to be re-encoded, and the ones just finished</span>
+        <button class="right" data-goto="Music">Music settings</button></div>
+      <div class="grid g2">
+        <div class="card"><h2>Up next <span class="muted" id="mqCount"></span></h2>
+          <div class="scroll" style="max-height:360px"><table><thead><tr><th>Song</th><th></th></tr></thead><tbody id="musicQueue"></tbody></table></div></div>
+        <div class="card"><h2>Recently finished</h2>
+          <div class="scroll" style="max-height:360px"><table><thead><tr><th>Song</th><th class="num">Size</th><th class="num">Saved</th></tr></thead><tbody id="musicRecent"></tbody></table></div></div>
+      </div>
+      <div class="card">
+        <div class="row"><h2>Waiting to encode <span class="muted" id="mbCount"></span></h2>
+          <div style="width:320px"><input id="musicSearch" type="text" placeholder="Search songs…"></div></div>
+        <div class="scroll" style="max-height:520px"><table>
+          <thead><tr><th>Song</th><th class="num">Size</th><th class="num">Bitrate</th><th></th></tr></thead>
+          <tbody id="musicBacklog"></tbody></table></div>
+        <div class="muted small" style="margin-top:8px" id="musicWho"></div>
+      </div>
+    </section>
+
+    <section class="group" data-dtab="system">
       <div class="ghead"><h2>This PC</h2><span class="muted small">Processor, memory, temperature and free disk space</span></div>
       <div class="grid g4" id="sysCards"></div>
     </section>
 
-    <section class="group">
+    <section class="group" data-dtab="power">
       <div class="ghead"><h2>Electricity</h2><span class="muted small">What the encoding costs to run</span><span class="muted small right" id="pNow"></span></div>
       <div class="card">
         <div class="grid g4" id="pTotals"></div>
@@ -531,7 +565,7 @@ const PREFERENCE_KEYS = ["macenc.section", "macenc.pm", "macenc.events.seen", "m
       </div>
     </section>
 
-    <section class="group">
+    <section class="group" data-dtab="log">
       <div class="ghead"><h2>Activity log</h2><span class="muted small">The latest lines from the encode log, newest at the bottom</span></div>
       <div class="card"><div class="log" id="log"></div></div>
     </section>
@@ -1475,7 +1509,8 @@ function renderHeroes(workers) {
 // one worker's banner: {background: fan art (or nothing), body: poster, title, progress, buttons, empty}
 function heroParts(w) {
   const c = w.current, running = ["running", "idle", "offline"].includes(w.state);
-  const codec = `<span class="tag" title="${codecTitle(w)}">${w.codec === "av1" ? "AV1" : "HEVC"}</span>`;
+  const codec = w.cpu ? `<span class="tag" title="Encodes music on the processor (no graphics card)">Music · CPU</span>`
+    : `<span class="tag" title="${codecTitle(w)}">${w.codec === "av1" ? "AV1" : "HEVC"}</span>`;
   const eyebrow = `<div class="eyebrow">${c ? "Now encoding" : "Worker"} · ${esc(w.name)} · ${esc(w.card)}</div>`;
   const buttons = `<div class="btns">
       ${w.state === "stopped" ? `<button class="primary" data-w="${w.name}" data-a="start">▶ Start</button>` : ""}
@@ -1490,7 +1525,8 @@ function heroParts(w) {
   if (!c) {
     const glyph = {offline: "⚠︎", idle: "✓", stopped: "■", paused: "❚❚"}[w.state] || "•";
     const text = w.state === "offline" ? `${esc(w.card)}: the machine isn't reachable. Retrying every 5 minutes.`
-      : w.state === "idle" ? "Backlog finished. Waiting for new files." : w.state === "stopped" ? "Stopped. Press Start to encode the queue and backlog." : "Not encoding.";
+      : w.state === "idle" ? (w.cpu ? "No music waiting. Waiting for new music." : "Backlog finished. Waiting for new files.")
+      : w.state === "stopped" ? (w.cpu ? "Stopped. Press Start to encode the music queue." : "Stopped. Press Start to encode the queue and backlog.") : "Not encoding.";
     return {empty: true, background: "", body: `<div class="hero-info">
       ${eyebrow}<div class="idle-glyph">${glyph}</div><h3>${esc({offline: "Offline", idle: "All caught up", stopped: "Stopped"}[w.state] || "Waiting")}</h3>
       <div class="subtitle">${text}</div><div class="meta">${codec}<span class="pill ${w.state}">${w.state}</span></div>${notes}${buttons}</div>`};
@@ -1558,12 +1594,26 @@ async function refresh() {
      <div class="card"><h2>Left in backlog</h2><div class="big">${d.backlog_count}</div><div class="muted small">of ${t.total} files</div></div>
      <div class="card"><h2>Queued</h2><div class="big">${d.queue.length}</div><div class="muted small">new downloads & picks</div></div>`;
 
-  $("qCount").textContent = d.queue.length ? `(${d.queue.length})` : "";
-  setHtml($("queue"), d.queue.slice(0, 60).map((q, i) => posterTile(q.name, q.poster, {
+  // movies and TV on their tab, music on its own (1.46.0)
+  const vq = d.queue.filter(q => !isMusic(q.file)), mq = d.queue.filter(q => isMusic(q.file));
+  $("qCount").textContent = vq.length ? `(${vq.length})` : "";
+  setHtml($("queue"), vq.slice(0, 60).map((q, i) => posterTile(q.name, q.poster, {
       rank: i + 1, file: q.file, sub: [niceTitle(q.name).sub, queueSource(q.source)].filter(Boolean).join(" · "),
       acts: `${i ? `<button data-top="${q.id}">To top</button>` : ""}<button class="danger" data-rm="${q.id}">Remove</button>`,
-    })).join("") + (d.queue.length > 60 ? `<div class="tile"><div class="art"><div class="ph">+${d.queue.length - 60} more</div></div></div>` : "")
+    })).join("") + (vq.length > 60 ? `<div class="tile"><div class="art"><div class="ph">+${vq.length - 60} more</div></div></div>` : "")
     || `<div class="empty">Empty. New downloads land here automatically.</div>`);
+  $("mqCount").textContent = mq.length ? `(${mq.length})` : "";
+  setHtml($("musicQueue"), mq.slice(0, 200).map((q, i) => `<tr><td class="name">${esc(q.name)}<div class="muted small">${esc(q.file.replace(/\/[^/]+$/, ""))}</div></td>
+      <td class="num">${i ? `<button data-top="${q.id}">To top</button>` : ""}<button class="danger" data-rm="${q.id}">Remove</button></td></tr>`).join("")
+    + (mq.length > 200 ? `<tr><td colspan="2" class="muted">${mq.length - 200} more</td></tr>` : "")
+    || `<tr><td colspan="2" class="muted">No music queued. New songs in the music folders land here.</td></tr>`);
+  setHtml($("musicRecent"), (t.recent_music || []).map(r => `<tr><td class="name">${esc(r.name)}<div class="muted small">${esc(r.file.replace(/\/[^/]+$/, ""))}</div></td>
+      <td class="num">${mb(r.before)} → ${mb(r.after)}</td><td class="num">−${Math.round(100 * (1 - r.after / r.before))}%</td></tr>`).join("")
+    || `<tr><td colspan="3" class="muted">No music finished yet.</td></tr>`);
+  const cpuW = d.workers.find(w => w.cpu);
+  $("musicWho").textContent = cpuW ? `Encoded by the CPU music worker (${cpuW.state}). The GPUs keep to movies and TV.`
+    : "Encoded on this PC's processor by a GPU worker of this PC, between videos. Settings → GPUs & machines → CPU worker for music gives music a worker of its own.";
+  dashCounts.vq = vq.length; dashCounts.mq = mq.length; showDashCounts();
 
   setHtml($("recent"), t.recent.map(r => posterTile(r.name, r.poster, {
       badge: `−${Math.round(100 * (1 - r.after / r.before))}%`, file: r.file, sub: `${gb(r.before)} → ${gb(r.after)}`,
@@ -1579,8 +1629,10 @@ async function loadBacklog() {
 }
 function renderBacklog() {
   const q = $("search").value.trim().toLowerCase();
-  const rows = backlog.filter(b => !q || b.file.toLowerCase().includes(q));
-  $("bCount").textContent = `(${backlog.length})`;
+  const video = backlog.filter(b => !isMusic(b.file));
+  const rows = video.filter(b => !q || b.file.toLowerCase().includes(q));
+  $("bCount").textContent = `(${video.length})`;
+  renderMusicBacklog(); dashCounts.vb = video.length; showDashCounts();
   $("backlog").innerHTML = rows.slice(0, 400).map(b => `<tr>
       <td class="name"><span${detailsFor(b.file)}>${esc(b.name)}</span>${b.claimed ? '<span class="tag">in progress</span>' : ""}<div class="muted small">${esc(b.file.replace(/\/[^/]+$/, ""))}</div></td>
       <td>${esc(b.res)}</td><td>${b.hdr === "SDR" ? '<span class="muted">SDR</span>' : esc(b.hdr)}</td>
@@ -1590,6 +1642,42 @@ function renderBacklog() {
     || `<tr><td colspan="6" class="muted">Nothing matches.</td></tr>`;
 }
 $("search").addEventListener("input", renderBacklog);
+
+// ---- dashboard tabs (1.46.0) ----
+// the same music extensions as macenc_core.py MUSIC_EXT
+const MUSIC_RE = /\.(flac|wav|aiff?|alac|m4a|mp3|opus|ogg|mka)$/i;
+function isMusic(file) { return MUSIC_RE.test(file || ""); }
+function mb(bytes) { return bytes >= 1e9 ? gb(bytes) : (bytes / 1e6).toFixed(bytes >= 1e8 ? 0 : 1) + " MB"; }
+const dashCounts = {vq: 0, mq: 0, vb: 0, mb: 0};
+function showDashCounts() {
+  const v = dashCounts.vq + dashCounts.vb, m = dashCounts.mq + dashCounts.mb;
+  $("dtVideoN").textContent = v ? String(v) : ""; $("dtMusicN").textContent = m ? String(m) : "";
+}
+function renderMusicBacklog() {
+  const q = $("musicSearch").value.trim().toLowerCase();
+  const music = backlog.filter(b => isMusic(b.file));
+  const rows = music.filter(b => !q || b.file.toLowerCase().includes(q));
+  dashCounts.mb = music.length;
+  $("mbCount").textContent = `(${music.length})`;
+  $("musicBacklog").innerHTML = rows.slice(0, 400).map(b => `<tr>
+      <td class="name">${esc(b.name)}${b.claimed ? '<span class="tag">in progress</span>' : ""}<div class="muted small">${esc(b.file.replace(/\/[^/]+$/, ""))}</div></td>
+      <td class="num">${mb(b.size)}</td><td class="num">${b.bitrate ? Math.round(b.bitrate) + " kb/s" : "–"}</td>
+      <td class="num">${b.claimed ? "" : `<button data-add="${esc(b.file)}">Encode next</button>`}</td></tr>`).join("")
+    + (rows.length > 400 ? `<tr><td colspan="4" class="muted">${rows.length - 400} more – search to narrow down.</td></tr>` : "")
+    || `<tr><td colspan="4" class="muted">${music.length ? "Nothing matches." : "No music waiting."}</td></tr>`;
+}
+$("musicSearch").addEventListener("input", renderMusicBacklog);
+let dashTab = localStorage.getItem("macenc.dashTab") || "overview";
+function showDashTab(which) {
+  if (!document.querySelector(`[data-dtab-btn="${which}"]`)) which = "overview";
+  dashTab = which; localStorage.setItem("macenc.dashTab", which);
+  document.querySelectorAll("[data-dtab-btn]").forEach(b => { const on = b.dataset.dtabBtn === which;
+    b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+  document.querySelectorAll("#dash > [data-dtab]").forEach(el => el.classList.toggle("dhide", el.dataset.dtab !== which));
+  if (which === "log") { const log = $("log"); log.scrollTop = log.scrollHeight; }
+}
+$("dashTabs").addEventListener("click", e => { const b = e.target.closest("[data-dtab-btn]"); if (b) showDashTab(b.dataset.dtabBtn); });
+showDashTab(dashTab);
 
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -2893,7 +2981,7 @@ function renderMachines() {
   const mi = machInfo;
   $("machList").innerHTML = mi.machines.map(m => {
     const gpus = detected[m.id];
-    const workers = mi.workers.filter(w => w.machine === m.id);
+    const workers = mi.workers.filter(w => w.machine === m.id && !w.cpu);   // GPU workers (the CPU one has its own row)
     let rows;
     if (gpus) {
       rows = gpus.map(g => {
@@ -2915,12 +3003,20 @@ function renderMachines() {
           <span class="btns" style="margin:0" data-wctl="${esc(w.id)}"></span></div>` + workerExtras(w)).join("") ||
         `<div class="muted small">No GPUs used yet. Press Detect GPUs.</div>`;
     }
+    if (m.type === "local") rows += cpuWorkerRow(mi.workers.find(w => w.cpu && w.machine === m.id));
     return `<div class="mach"><div class="row"><span><b>${esc(m.name)}</b> <span class="muted small">${m.type === "ssh" ? esc(m.user + "@" + m.host + ":" + m.port + " · scratch " + m.tmp) : "this PC"}</span></span>
       <span class="btns" style="margin:0"><button data-mtest="${esc(m.id)}">Test</button><button data-mdetect="${esc(m.id)}">Detect GPUs</button>
       ${m.type === "ssh" ? `<button data-medit="${esc(m.id)}">Edit</button><button class="danger" data-mremove="${esc(m.id)}">Remove</button>` : ""}</span></div>
       <div>${rows}</div><div class="small" id="mres-${esc(m.id)}"></div></div>`;
   }).join("");
   renderWorkerControls(lastWorkers);
+}
+// The CPU-only music worker (1.46.0): one tick box on this PC. With it, music is encoded on the processor
+// by a worker of its own, and the GPU workers keep to movies and TV.
+function cpuWorkerRow(w) {
+  return `<div class="gpurow"><input type="checkbox" data-cpuw="1" ${w ? "checked" : ""}>
+    <span><b>CPU worker for music</b> <span class="muted small">no graphics card · encodes only music, so the GPUs keep to movies and TV${w ? " · worker " + esc(w.id) : ""}</span></span>
+    <span class="btns" style="margin:0" ${w ? `data-wctl="${esc(w.id)}"` : ""}></span></div>` + (w ? workerExtras(w) : "");
 }
 function workerExtras(w) {
   return `<div class="small muted" style="margin:-4px 0 6px 28px"><label class="check" style="display:inline-flex !important"><input type="checkbox" data-auto="${esc(w.id)}" ${w.autostart ? "checked" : ""}> start automatically at boot</label></div>`;
@@ -3004,6 +3100,10 @@ document.addEventListener("change", async e => {
       detected[machine] = (await api("/api/machines/detect", {machine})).gpus;
       await loadMachines(); refresh();
       if (!$("wizTab").classList.contains("hidden")) wzGpus();
+    } else if (el.dataset.cpuw) {
+      if (!el.checked && !confirm("Remove the CPU music worker? This PC's GPU workers take music again.")) { el.checked = true; return; }
+      toast((await api("/api/workers/cpu", {on: el.checked})).message);
+      await loadMachines(); refresh();
     } else if (el.dataset.auto) {
       toast((await api("/api/workers/autostart", {id: el.dataset.auto, on: el.checked})).message);
     } else if (el.dataset.setgpu && el.value) {
