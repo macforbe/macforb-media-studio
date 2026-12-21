@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.46.1 – 2026-12-20
+- **The Music tab no longer stays empty when its list can't be loaded.** It showed the error in a
+  short pop-up only and left the page blank (no format menus, counts or folders). Now it says
+  "Loading…", shows the error on the page, and tries again every 5 seconds until it works.
+- **Music sits next to TV Shows in the top bar**, as it was meant to (it was added last, after Ask AI).
+
 ## 1.46.0 – 2026-12-20
 - **CPU worker for music.** Settings → GPUs & machines → This PC has a new tick box, "CPU worker for
   music". It adds a worker with no graphics card that encodes only music, on the processor. While it is
