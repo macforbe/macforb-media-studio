@@ -67,7 +67,7 @@ read the file itself; most start with a plain-English docstring.
 | `features/keep_originals.py` | The optional safety net: move originals to `.macenc-originals`, keep 14 days, restore/re-encode. |
 | `features/legal.py` | Public /privacy, /cookies, /terms pages. |
 | `features/local_posters.py` | Posters without Radarr/Sonarr: local artwork, MKV/MP4 covers, TMDB, or a frame from the video. |
-| `features/music.py` | Music (1.43.0): music folders scanned like movies/TV, re-encoded to Opus on the CPU (Small/Balanced/High presets), optional read-only Lidarr connection, the "Music" tab. |
+| `features/music.py` | Music (1.43.0): music folders scanned like movies/TV, re-encoded on the CPU to the format and bitrate picked in two menus (Opus/AAC/MP3/FLAC, 96k–320k; Opus 192k by default, 1.44.0), optional read-only Lidarr connection, the "Music" tab. |
 | `features/new.py` | The "New" tab: recently added movies/shows. |
 | `features/reencode_check.py` | Re-encode detection (1.38.0): bits per pixel + the encoder name in the file's metadata + bytes per second of runtime, through the "exclude" hook. Warn-only by default. |
 | `features/plex_schedule.py` | When Plex analyses new files (default 2–7 am, one at a time). |

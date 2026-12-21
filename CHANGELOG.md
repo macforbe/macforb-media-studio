@@ -2,6 +2,23 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.44.0 – 2026-12-20
+- **Music: pick the format and the bitrate yourself.** Two menus replace the Small/Balanced/High preset,
+  on the Music tab (next to Refresh) and in Settings → Integrations → Music. Change them any time: new
+  encodes use the new choice, files already encoded stay as they are.
+  - **Format:** Opus (.opus, the default: the best sound for the size), AAC (.m4a, plays almost
+    everywhere, Apple devices and cars too), MP3 (.mp3, plays on everything) or FLAC (.flac, lossless;
+    it only shrinks uncompressed WAV/AIFF files, and the bitrate menu is switched off for it).
+  - **Bitrate:** 96, 128, 160, **192** (the default), 256 or 320 kbps.
+  - The default stays **Opus at 192k**. If you had picked Small or High before, macenc keeps that
+    choice (128k or 256k Opus).
+- Files that are already in the chosen format are left alone (an .m4a that is lossless ALAC is still
+  encoded when AAC is chosen), and Opus files are never re-encoded.
+- The Music tab's **Save folders** now reads your movie and TV folders from the server before it saves.
+  Before, it used the Settings page's copy, which is empty until that page has been opened.
+- The Lidarr address no longer comes pre-filled with one home network's address: it starts empty, so any
+  install can use it. A Lidarr address you already saved is kept.
+
 ## 1.43.1 – 2026-12-20
 - **Music now actually queues your music.** The first version of the Music tab compared each file's
   own size to the preset's target and called anything *under* it "already small" — the comparison was

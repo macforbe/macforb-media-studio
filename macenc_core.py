@@ -45,7 +45,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.43.1"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.44.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -87,16 +87,18 @@ DATA_ITEMS = ["config.json", "macenc.db", "candidates.tsv", "done.tsv", "skipped
               "title-quality.json", "kept-originals.json", "restored-originals.json",
               "events.jsonl", "frames", "thumbnails", "logs", "cache", "state", "queue", "keys", "web/auth.json", "backups", "themes"]
 VIDEO_EXT = re.compile(r"\.(mkv|mp4|m4v|avi|ts|m2ts|mov|wmv)$", re.I)
-# Music files (features/music.py, since 1.43.0): re-encoded to Opus instead of a video re-encode
+# Music files (features/music.py, since 1.43.0): re-encoded to the chosen music format instead of a video re-encode
 MUSIC_EXT = re.compile(r"\.(flac|wav|aiff?|alac|m4a|mp3|opus|ogg|mka)$", re.I)
-# A music file AT OR BELOW the preset's target size for a whole album (~1 hour of music) is recorded
-# as "small" and never re-encoded; a BIGGER file is queued (features/music.py). The thresholds are
-# "what a whole album would weigh after this preset", so they are the amount we aim to SAVE:
-#   small 128k -> 72 MB, balanced 192k -> 108 MB, high 256k -> 144 MB.
-# 1.43.0 set these to 72/108/180 MB, which was both the wrong number for High and the wrong
-# comparison: at 108 MB it called 6,884 of 7,808 files "small" and left the whole library alone.
-MUSIC_TARGET_BYTES = {"small": 72_000_000, "balanced": 108_000_000, "high": 144_000_000}
-# A file has to be at least this big for an Opus encode to be worth the CPU time. Smaller than this
+# The music formats you can pick on Settings → Integrations → Music (1.44.0):
+#   format -> (ffmpeg audio encoder, file extension, lossless?)
+# Opus is the default: the best sound for the size. AAC and MP3 play on more devices; FLAC is lossless,
+# so it ignores the bitrate and only makes sense for uncompressed originals (WAV/AIFF).
+MUSIC_FORMATS = {"opus": ("libopus", "opus", False), "aac": ("aac", "m4a", False),
+                 "mp3": ("libmp3lame", "mp3", False), "flac": ("flac", "flac", True)}
+MUSIC_BITRATES = ("96k", "128k", "160k", "192k", "256k", "320k")
+# Before 1.44.0 the bitrate came from a preset; an old config.json keeps its choice through this.
+OLD_MUSIC_PRESETS = {"small": "128k", "balanced": "192k", "high": "256k"}
+# A file has to be at least this big for a music encode to be worth the CPU time. Smaller than this
 # and the result is nearly the same size as the original.
 MUSIC_MIN_ENCODE_BYTES = 24_000_000
 SETTLE_SECONDS = 120          # a file must be unchanged this long before it's picked (still importing)
@@ -310,6 +312,10 @@ def load_config():
         user = json.loads(CONFIG_FILE.read_text())
     except FileNotFoundError:
         user = {}
+    music = user.get("music")
+    if isinstance(music, dict) and "bitrate" not in music and music.get("preset") in OLD_MUSIC_PRESETS:
+        # a config.json from 1.43 chose a preset, not a bitrate: keep what it chose (1.44.0)
+        music["bitrate"] = OLD_MUSIC_PRESETS[music["preset"]]
     return _merge(all_defaults(), user)
 
 
@@ -926,11 +932,20 @@ def music_length(path):
 
 
 def music_preset(cfg=None):
-    """(bitrate, min_saving %, container) for the preset chosen on Settings → Music (features/music.py).
-    Small = 128k Opus, Balanced = 192k Opus (the default; transparent for most listeners), High = 256k Opus."""
+    """(bitrate, min_saving %, container, encoder) for the format and bitrate chosen on Settings → Music
+    (features/music.py). The default is Opus at 192k. FLAC is lossless: its bitrate is not used.
+    A lower bitrate must win more to be worth it, because the listener gives more up for it."""
     cfg = cfg or load_config()
-    presets = {"small": ("128k", 30, "opus"), "balanced": ("192k", 20, "opus"), "high": ("256k", 15, "opus")}
-    return presets.get((cfg.get("music") or {}).get("preset", "balanced"), presets["balanced"])
+    section = cfg.get("music") or {}
+    music_format = section.get("format") if section.get("format") in MUSIC_FORMATS else "opus"
+    bitrate = section.get("bitrate") if section.get("bitrate") in MUSIC_BITRATES else "192k"
+    encoder, container, lossless = MUSIC_FORMATS[music_format]
+    kbps = int(bitrate.rstrip("k"))
+    if lossless:
+        min_saving = 10
+    else:
+        min_saving = 30 if kbps <= 128 else 20 if kbps <= 192 else 15
+    return bitrate, min_saving, container, encoder
 
 
 def probe_verdict(path):
@@ -1425,12 +1440,15 @@ def main(argv):
     elif cmd == "video-length":       # video-length FILE -> seconds (empty if unreadable)
         length = video_length(argv[2])
         print(f"{length:.3f}" if length else "")
-    elif cmd == "music-preset":       # music-preset -> "BITRATE MIN_SAVING CONTAINER" (encode.sh, features/music.py)
+    elif cmd in ("music-preset", "music-encoder"):
+        # music-preset -> "BITRATE MIN_SAVING CONTAINER"; music-encoder -> the ffmpeg audio encoder (encode.sh).
+        # Two commands, not one longer line: an encode.sh that is already running (bash keeps the old
+        # script while it works) reads exactly three words from music-preset. (1.44.0)
         cfg = load_config()
         import macenc_features
-        macenc_features.all_features()                          # the presets live in features/music.py
-        bitrate, min_saving, container = music_preset(cfg)
-        print(f"{bitrate} {min_saving} {container}")
+        macenc_features.all_features()                          # the music defaults live in features/music.py
+        bitrate, min_saving, container, encoder = music_preset(cfg)
+        print(encoder if cmd == "music-encoder" else f"{bitrate} {min_saving} {container}")
     elif cmd == "music-length":       # music-length FILE -> seconds (empty if unreadable)
         length = music_length(argv[2])
         print(f"{length:.3f}" if length else "")

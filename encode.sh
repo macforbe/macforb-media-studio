@@ -1,7 +1,8 @@
 #!/bin/bash
 # Shrink movies/TV with HEVC NVENC, keeping resolution (or, for files whose video is already
 # small, only shrink the lossless audio: "audio-only", since 1.20.0).
-# Music files (features/music.py, since 1.43.0) are re-encoded to Opus on the CPU; no GPU needed.
+# Music files (features/music.py, since 1.43.0) are re-encoded on the CPU to the format chosen in
+# Settings → Music (Opus 192k by default, or AAC/MP3/FLAC since 1.44.0); no GPU needed.
 # Flow per file: encode to temp -> verify -> delete (or keep) original -> copy new
 # file to original folder (same name) -> verify copy -> delete temp.
 #
@@ -199,7 +200,7 @@ next_item_locked() {
   # an older one isn't offered them
   while out=$(python3 -I "$HERE/macenc_core.py" pick "$WORKER" "$LIST" audio </dev/null 2>>"$LOG"); [ -n "$out" ]; do
     if [[ "$out" == MUSIC$'\t'* ]]; then
-      # a music file from the music folders (features/music.py): re-encode the whole file to Opus.
+      # a music file from the music folders (features/music.py): re-encode the whole file to the chosen format.
       # Always on a local worker: there is no audio GPU encoder, so a remote machine wouldn't help.
       # (SRC is still the previous file's value here, so log the one just picked)
       # There is no audio GPU encoder, so a remote machine would be offered a file it cannot do and
@@ -309,12 +310,16 @@ while true; do
   [ "${CODEC:-}" = av1 ] || CODEC=hevc
   RUN_KIND=$KIND
   if [ "$MUSIC" = 1 ]; then
-    # a music file (features/music.py): the whole file becomes Opus. The bitrate and minimum
-    # saving come from the Music feature's preset (Settings → Music), and it runs on this PC's CPU.
+    # a music file (features/music.py): the whole file becomes the chosen format. The bitrate,
+    # minimum saving, file type and encoder come from Settings → Music, and it runs on this PC's CPU.
     read -r MAXR MINSAVE MCONTAINER < <(python3 -I "$HERE/macenc_core.py" music-preset </dev/null)
+    MENCODER=$(python3 -I "$HERE/macenc_core.py" music-encoder </dev/null)
     [[ "$MAXR" =~ ^[0-9]+k$ ]] || MAXR=192k
     [[ "$MINSAVE" =~ ^[0-9]+$ ]] || MINSAVE=20
-    RUN_KIND=local          # Opus needs no GPU: music always encodes on the worker's own CPU
+    # anything unexpected falls back to the default, Opus in .opus
+    [[ "${MCONTAINER:-}" =~ ^(opus|m4a|mp3|flac)$ ]] || MCONTAINER=opus
+    [[ "${MENCODER:-}" =~ ^(libopus|aac|libmp3lame|flac)$ ]] || { MENCODER=libopus; MCONTAINER=opus; }
+    RUN_KIND=local          # audio needs no GPU: music always encodes on the worker's own CPU
   elif [ "$AUDIO_ONLY" = 1 ]; then
     # only the audio changes: a smaller saving is still worth keeping, and it runs on this PC
     MINSAVE=$(python3 -I "$HERE/macenc_core.py" setting encode.audio_only_min_saving </dev/null)
@@ -324,10 +329,8 @@ while true; do
 
   # Output is always MKV: it holds every subtitle type (Blu-ray PGS etc.) and
   # language tags. Non-MKV originals (.m2ts/.mp4/...) become "<same name>.mkv".
-  # Music keeps its own container: Opus in .m4a (AAC-in-MP4 style container ffmpeg uses for opus in mp4/m4a).
+  # Music gets the file type of its format instead: .opus, .m4a (AAC), .mp3 or .flac.
   if [ "$MUSIC" = 1 ]; then
-    # the preset decides the container: Opus sounds best in .opus, .m4a keeps cover art more widely compatible
-    [ -n "${MCONTAINER:-}" ] || MCONTAINER=opus
     EXT="$MCONTAINER"; DEST="${SRC%.*}.$EXT"
   else
     EXT=mkv; DEST="${SRC%.*}.mkv"
@@ -338,7 +341,7 @@ while true; do
   [ $HDR = 1 ] && [ "$AUDIO_ONLY" = 0 ] && COLOR=(-color_primaries bt2020 -color_trc "$TRC" -colorspace bt2020nc)
 
   # Streams to keep + audio conversions (Settings → Audio / Subtitles). See streams.py.
-  # Music files skip this: the whole file becomes one Opus audio stream.
+  # Music files skip this: the whole file becomes one audio stream.
   if [ "$MUSIC" = 1 ]; then
     MAP=(-c copy)
   else
@@ -363,10 +366,14 @@ while true; do
        -spatial-aq 1 -temporal-aq 1 -rc-lookahead 32 -multipass "$NV_MULTIPASS")
   # audio-only shrink: the video is copied exactly as it is
   [ "$AUDIO_ONLY" = 1 ] && ENC=(-c:v copy)
-  # music: no video stream at all; libopus keeps the quality at a much lower bitrate.
-  # Tags and cover art are kept (-map_metadata 0); Opus-in-MP4 stores it as "covr".
+  # music: no video stream at all, one audio stream in the chosen format. Tags are kept (-map_metadata 0).
   if [ "$MUSIC" = 1 ]; then
-    ENC=(-vn -c:a libopus -b:a "$MAXR" -map_metadata 0)
+    case "$MENCODER" in
+      flac)       ENC=(-vn -c:a flac -compression_level 8 -map_metadata 0) ;;      # lossless: no bitrate
+      aac)        ENC=(-vn -c:a aac -b:a "$MAXR" -map_metadata 0 -movflags +faststart) ;;
+      libmp3lame) ENC=(-vn -c:a libmp3lame -b:a "$MAXR" -map_metadata 0 -id3v2_version 3) ;;  # ID3v2.3: read by the most players
+      *)          ENC=(-vn -c:a libopus -b:a "$MAXR" -map_metadata 0) ;;
+    esac
   fi
 
   # Save the original's video/audio details for the report before it can be replaced.
@@ -397,8 +404,8 @@ while true; do
 
   echo encode > "$WSTATE/phase"
   if [ "$MUSIC" = 1 ]; then
-    # music: CPU encode to Opus; no GPU, no hwaccel, no color conversion
-    log "ENCODE [music] $SRC"
+    # music: CPU encode to the chosen format; no GPU, no hwaccel, no color conversion
+    log "ENCODE [music $MCONTAINER$([ "$MENCODER" = flac ] || echo " $MAXR")] $SRC"
     run_ff -i "$FF_IN" "${ENC[@]}" "$FF_OUT"
     rc=$?
   elif [ "$AUDIO_ONLY" = 1 ]; then
