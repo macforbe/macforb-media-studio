@@ -2,6 +2,20 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.46.0 – 2026-12-20
+- **CPU worker for music.** Settings → GPUs & machines → This PC has a new tick box, "CPU worker for
+  music". It adds a worker with no graphics card that encodes only music, on the processor. While it is
+  set up, the GPU workers keep to movies and TV, so music and video encode at the same time. It shows
+  on the Dashboard like the others (Start, Stop, start at boot) and runs at a lower priority than the
+  GPU workers. Untick it (stop it first) and this PC's GPU workers take music again, as before.
+- **The Dashboard is in tabs**: Overview (progress and what each worker is encoding), Movies & TV,
+  Music, This PC, Electricity and Activity log, instead of one long page. The tab you last used is
+  remembered in this browser. Movies & TV and Music each have their own Up next, Recently finished and
+  Waiting lists, and the tab names show how many files are waiting.
+- **Fix: a picked file is now really taken off the queue.** pick() deleted the queue row but closed
+  the database without saving, so the delete was thrown away. Encoded music files that were gone from
+  disk stayed queued for good (218 of them here), and every pick had to read past them again.
+
 ## 1.45.1 – 2026-12-20
 - **A GPU on another PC no longer gets stuck on music.** Music is encoded on the CPU of the PC that has
   the files, so a worker on another machine turned every music file down — and asked again at once.

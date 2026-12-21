@@ -7,7 +7,7 @@ read the file itself; most start with a plain-English docstring.
 
 | File | Lines | Job |
 |---|---|---|
-| `macenc_core.py` | ~1400 | **The heart.** `VERSION` (the only place the version lives), `DEFAULTS` + `load_config()`, the data-folder logic + `DATA_ITEMS`, the SQLite queue and scan history (`db()`), folder scanning, `pick`, `quality`, per-kind settings (`kind_of`, `config_for`: TV may have its own, 1.45.0), audio formats (`AUDIO_CODECS`, `lossless_conversion`), worker env, Plex refresh, and the CLI the shell scripts call. Read its module docstring first. |
+| `macenc_core.py` | ~1400 | **The heart.** `VERSION` (the only place the version lives), `DEFAULTS` + `load_config()`, the data-folder logic + `DATA_ITEMS`, the SQLite queue and scan history (`db()`), folder scanning, `pick`, `quality`, per-kind settings (`kind_of`, `config_for`: TV may have its own, 1.45.0), the CPU-only music worker (`CPU_WORKER_ID`, `worker_is_cpu`, `has_cpu_worker`: it alone gets music, 1.46.0), audio formats (`AUDIO_CODECS`, `lossless_conversion`), worker env, Plex refresh, and the CLI the shell scripts call. Read its module docstring first. |
 | `macenc_features.py` | ~260 | The plug-in system: `Feature` base class, loads `features/*.py`, draws settings fields, routes, tabs, jobs, and dispatches hooks. |
 | `macenc_security.py` | ~590 | Login (single user), sessions/cookies, 2FA (TOTP), captcha, CSRF, security log, CrowdSec/fail2ban integration, IP handling. |
 | `macenc_library.py` | ~380 | Library scanning beyond the queue: titles, seasons/episodes, what feeds the Movies/TV tabs and details pages. |
@@ -25,7 +25,7 @@ read the file itself; most start with a plain-English docstring.
 
 | File | Lines | Job |
 |---|---|---|
-| `encode.sh` | ~460 | **The worker loop**: pick → check → NVENC encode → verify → replace → notify. Run as `media-encode@<worker>.service`. Never edit in place — write a new copy and `mv`. |
+| `encode.sh` | ~460 | **The worker loop**: pick → check → NVENC encode → verify → replace → notify. With `CPU_ONLY=1` (the CPU music worker, 1.46.0) it uses no GPU and only encodes music. Run as `media-encode@<worker>.service`. Never edit in place — write a new copy and `mv`. |
 | `check.py` | ~125 | Is this file worth encoding? (skip DV/AV1/SD/theater cams, already-small files, etc.) |
 | `streams.py` | ~115 | Choose audio/subtitle tracks: English + original language, lossless → EAC3/AAC. |
 | `quality_check.py` | ~75 | Post-encode quality gate. |

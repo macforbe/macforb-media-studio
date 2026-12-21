@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.45.1"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.46.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -393,7 +393,7 @@ def worker_can_av1(worker):
 def codec_for(worker, cfg=None):
     """"av1" when AV1 is switched on (Settings → Encoding) and this worker's GPU can encode it, else "hevc"."""
     cfg = cfg or load_config()
-    return "av1" if cfg["encode"].get("av1", True) and worker_can_av1(worker) else "hevc"
+    return "av1" if cfg["encode"].get("av1", True) and worker_can_av1(worker) else "hevc"   # (CPU worker: tested 0)
 
 
 def av1_quality(cq, max_rate_mbps):
@@ -446,8 +446,11 @@ def machines(cfg=None):
     return (cfg or load_config()).get("machines") or LEGACY["machines"]
 
 
+CPU_WORKER_ID = "this-pc-cpu"     # the CPU-only music worker (Settings → GPUs & machines, 1.46.0)
+
+
 def workers(cfg=None):
-    """Worker id -> {machine, gpu_uuid, gpu_name, unit}."""
+    """Worker id -> {machine, gpu_uuid, gpu_name, unit} (a CPU-only music worker has "cpu": True, no GPU)."""
     result = {}
     for worker_id, settings in ((cfg or load_config()).get("workers") or LEGACY["workers"]).items():
         result[worker_id] = dict(settings, unit=settings.get("unit") or f"media-encode@{worker_id}.service")
@@ -465,6 +468,16 @@ def ssh_cmd(m, extra=()):
     return ["ssh", "-i", m["key"], "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
             "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4",
             *extra, "-p", str(m.get("port") or 22), f'{m["user"]}@{m["host"]}']
+
+
+def worker_is_cpu(worker_id, cfg=None):
+    """True for the CPU-only music worker: it has no graphics card and only encodes music."""
+    return bool(workers(cfg or load_config()).get(worker_id, {}).get("cpu"))
+
+
+def has_cpu_worker(cfg=None):
+    """True when a CPU-only music worker is set up: then music is left to it and the GPUs keep to video."""
+    return any(worker.get("cpu") for worker in workers(cfg or load_config()).values())
 
 
 def worker_is_remote(worker_id, cfg=None):
@@ -487,6 +500,7 @@ def worker_env(wid):
     machine = machines(cfg)[worker["machine"]]
     quote = shlex.quote
     lines = [f"KIND={'remote' if machine['type'] == 'ssh' else 'local'}", f"GPU_UUID={quote(worker.get('gpu_uuid') or '')}",
+             f"CPU_ONLY={1 if worker.get('cpu') else 0}",
              f"GPU_LABEL={quote(worker_label(wid, cfg))}", f"MACHINE={quote(machine['name'])}", f"UNIT={quote(worker['unit'])}",
              f"TMP_ROOT={quote(cfg['paths']['temp'].rstrip('/') or str(DATA / 'tmp'))}"]
     if machine["type"] == "ssh":
@@ -874,7 +888,10 @@ def pick(worker, list_file=None, audio_ok=False):
     # worker was handed it, turned it down and asked again at once: the queue row was already deleted
     # (the file was lost from the queue until the next scan) and a backlog file came back every time,
     # so the worker spun on pick() for hours and never noticed a stop request.
-    music_ok = audio_ok and not worker_is_remote(worker, cfg)
+    # With a CPU-only music worker (1.46.0) music is its job alone: the GPU workers keep to movies and TV,
+    # and the CPU worker is offered nothing else (it has no graphics card for video).
+    cpu_worker = worker_is_cpu(worker, cfg)
+    music_ok = audio_ok and not worker_is_remote(worker, cfg) and (cpu_worker or not has_cpu_worker(cfg))
     # The Music scan writes while it walks the folders, so this read can meet a locked database.
     # Waiting is the whole answer: pick() runs every 30 seconds and the scan finishes, so waiting
     # turns a "database is locked" crash into a pick a moment later. (1.43.1)
@@ -903,6 +920,8 @@ def pick(worker, list_file=None, audio_ok=False):
                 continue                              # more of this season is still arriving: do it all together
             if MUSIC_EXT.search(path) and not music_ok:
                 continue                              # music waits in the queue for a worker that can do it
+            if cpu_worker and not MUSIC_EXT.search(path):
+                continue                              # video stays in the queue for a GPU worker
             con.execute("DELETE FROM queue WHERE id=?", (queue_id,))
             reason = excluded(path, cfg)
             if reason:                                # "Never encode" on its details page: drop it from the queue
@@ -921,16 +940,22 @@ def pick(worker, list_file=None, audio_ok=False):
                 continue
             if MUSIC_EXT.search(item["path"]) and not music_ok:
                 continue                                    # music is for a local worker (see music_ok above)
+            if cpu_worker and not MUSIC_EXT.search(item["path"]):
+                continue                                    # video is for the GPU workers
             if music_ok and MUSIC_EXT.search(item["path"]):
                 return f"MUSIC\t{item['path']}"             # music backlog (features/music.py): Opus on the CPU
             return f"BACKLOG\t{item['res']}\t{item['hdr']}\t{item['kbps']}\t{item['path']}"
         # The video backlog is done: shrink the audio of files whose video is already small
-        if audio_ok and any_kind(cfg, "encode", "audio_only"):
+        if audio_ok and not cpu_worker and any_kind(cfg, "encode", "audio_only"):
             import audio_shrink
             for item in audio_shrink.candidates():
                 if item["path"] not in claimed and item["path"] not in queued:
                     return f"AUDIO\t{item['path']}"
     finally:
+        # Save the queue rows deleted above before closing. Without the commit, closing threw the
+        # deletes away: a picked file and a gone (already encoded) music file stayed queued, and every
+        # pick read past them again. (1.46.0)
+        con.commit()
         con.close()                        # closes on every path, including the returns above
     return ""
 
