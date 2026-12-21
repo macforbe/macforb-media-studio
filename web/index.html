@@ -1811,7 +1811,7 @@ function featureFieldHtml(f, field) {
 }
 function renderFeatureSettings() {
   document.querySelectorAll("[data-feature-card]").forEach(c => c.remove());
-  for (const f of featureList.filter(f => f.section && f.fields.length)) {
+  for (const f of featureList.filter(f => f.section && (f.fields.length || f.custom_card))) {
     // A field with "card" goes on a card of its own (e.g. Music's Lidarr fields on Integrations, 1.45.0);
     // the rest make up the feature's main card. Each card's Save saves the whole feature.
     const groups = [{title: f.title, page: f.settings_page, main: true, fields: f.fields.filter(field => !field.card)}];
@@ -1820,7 +1820,7 @@ function renderFeatureSettings() {
       if (!group) groups.push(group = {title: field.card, page: field.page || f.settings_page, fields: []});
       group.fields.push(field);
     }
-    for (const group of groups.filter(g => g.fields.length)) {
+    for (const group of groups.filter(g => g.fields.length || (g.main && f.custom_card))) {
       const card = document.createElement("div");
       card.className = "card set"; card.dataset.featureCard = f.name;
       card.innerHTML = `<h2>${esc(group.title)}</h2>${group.main && f.description ? `<div class="help">${esc(f.description)}</div>` : ""}
@@ -1829,12 +1829,105 @@ function renderFeatureSettings() {
         <div><button class="primary" data-feature-save="${esc(f.name)}">Save</button></div></div>`;
       $("setCards").appendChild(card);
       if (f.name === "themes" && group.main) themeBuilder(card);   // the "create your own theme" form under the picker
+      if (f.name === "api_access" && group.main) apiTokens(card);  // the token list (1.48.0)
       const page = SECTIONS.find(s => s[0] === group.page) || SECTIONS.find(s => s[0] === "integrations");
       if (!page[3].includes(group.title)) page[3].push(group.title);
     }
   }
   addBrowseButtons($("setCards"));
   showSection(localStorage.getItem("macenc.section") || "library");
+}
+// ---- API tokens (1.48.0, features/api_access.py) ----
+// One token per app, made here: "macenc-" + 32 letters and digits, shown once (with Show and Copy),
+// then only as macenc-****…ab12, because the server keeps just a fingerprint of it. Each has an expiry
+// date and a Delete button.
+function apiTokens(card) {
+  card.querySelector("[data-feature-save]")?.parentElement.remove();
+  const box = document.createElement("div");
+  box.innerHTML = `
+    <div class="scroll"><table><thead><tr><th>App</th><th>Token</th><th>Made</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
+      <tbody data-tok-list><tr><td colspan="6" class="muted">Loading…</td></tr></tbody></table></div>
+    <h3 style="margin:14px 0 6px">New token</h3>
+    <div class="row gap-s" style="flex-wrap:wrap;align-items:end">
+      <label style="flex:1 1 200px">App it's for<input type="text" data-tok-name maxlength="60" placeholder="Home Assistant, Uptime Kuma, Homepage…"></label>
+      <label>Expires<select data-tok-exp><option value="never">Never</option><option value="30">In 30 days</option>
+        <option value="90">In 90 days</option><option value="365">In a year</option><option value="date">On a date…</option></select></label>
+      <label class="hidden" data-tok-date-wrap>Date<input type="date" data-tok-date></label>
+      <button type="button" class="primary" data-tok-make>Generate token</button>
+    </div>
+    <div data-tok-new></div>
+    <details style="margin-top:12px"><summary class="small">How to use it in Uptime Kuma, Home Assistant and Homepage</summary>
+      <div class="help" data-tok-howto></div></details>`;
+  card.appendChild(box);
+  const q = sel => box.querySelector(sel);
+  const when = t => t ? new Date(t * 1000).toLocaleDateString() : "–";
+  const ago = t => !t ? "never" : (Date.now() / 1000 - t < 120 ? "just now" : new Date(t * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}));
+  const origin = location.origin;
+  q("[data-tok-howto]").innerHTML = `
+    <p><b>Uptime Kuma</b>: add a monitor of type <i>HTTP(s) - Json Query</i> (or plain <i>HTTP(s)</i>) for
+      <code>${esc(origin)}/api/v1/status</code>, and under <i>Headers</i> put
+      <code>{"Authorization": "Bearer macenc-…"}</code>. For a simple up/down check the Health check address below needs no token.</p>
+    <p><b>Home Assistant</b>, in configuration.yaml:</p>
+    <pre class="small" style="white-space:pre-wrap">rest:
+  - resource: ${esc(origin)}/api/v1/status
+    headers:
+      Authorization: "Bearer macenc-…"
+    scan_interval: 60
+    sensor:
+      - name: macenc queue
+        value_template: "{{ value_json.queue }}"
+      - name: macenc space saved
+        value_template: "{{ (value_json.saved_bytes / 1e9) | round(1) }}"
+        unit_of_measurement: GB</pre>
+    <p><b>Homepage</b> (services.yaml): a <i>customapi</i> widget with <code>url: ${esc(origin)}/api/v1/status</code> and
+      <code>headers: {Authorization: "Bearer macenc-…"}</code>; show for example <code>queue</code> and <code>encoded</code>.</p>
+    <p>If an app runs on this PC or your home network, it can use this PC's own address (http://…:${esc(location.port || "8095")}) instead.
+      Read-only: a token can't change anything.</p>`;
+  q("[data-tok-exp]").onchange = () => q("[data-tok-date-wrap]").classList.toggle("hidden", q("[data-tok-exp]").value !== "date");
+  async function load() {
+    let data;
+    try { data = await api("/api/api-tokens"); } catch (e) { q("[data-tok-list]").innerHTML = `<tr><td colspan="6" class="err">${esc(e.message)}</td></tr>`; return; }
+    q("[data-tok-list]").innerHTML = data.tokens.map(t => `<tr>
+        <td class="name">${esc(t.name)}</td><td><code style="white-space:nowrap">${esc(t.masked)}</code></td><td>${when(t.created)}</td>
+        <td>${t.expired ? `<span style="color:var(--bad)">expired ${when(t.expires)}</span>` : t.expires ? when(t.expires) : "never"}</td>
+        <td>${ago(t.last_used)}</td>
+        <td class="num"><button class="danger" data-tok-del="${esc(t.id)}" data-tok-label="${esc(t.name)}">Delete</button></td></tr>`).join("")
+      || `<tr><td colspan="6" class="muted">No tokens yet. Make one per app below.</td></tr>`;
+  }
+  box.addEventListener("click", async e => {
+    const del = e.target.closest("[data-tok-del]");
+    if (del) {
+      if (!confirm(`Delete the token "${del.dataset.tokLabel}"? The app using it can't read macenc any more.`)) return;
+      try { toast((await api("/api/api-tokens/delete", {id: del.dataset.tokDel})).message); } catch (err) { toast(err.message); }
+      return load();
+    }
+    if (e.target.closest("[data-tok-make]")) {
+      const exp = q("[data-tok-exp]").value;
+      try {
+        const r = await api("/api/api-tokens/create", {name: q("[data-tok-name]").value, expires: exp === "date" ? q("[data-tok-date]").value : exp});
+        q("[data-tok-name]").value = "";
+        q("[data-tok-new]").innerHTML = `<div class="card" style="margin-top:10px;border:1px solid var(--accent)">
+          <b>Your new token</b> <span class="muted small">Copy it now: it is shown only this once.</span>
+          <div class="row gap-s" style="margin-top:6px"><input type="password" readonly data-tok-value value="${esc(r.token)}" style="flex:1;font-family:monospace">
+          <button type="button" data-tok-show>Show</button><button type="button" class="primary" data-tok-copy>Copy</button>
+          <button type="button" data-tok-done>Done</button></div></div>`;
+        toast(r.message);
+        load();
+      } catch (err) { toast(err.message); }
+      return;
+    }
+    if (e.target.closest("[data-tok-show]")) {
+      const input = q("[data-tok-value]"), show = input.type === "password";
+      input.type = show ? "text" : "password"; e.target.textContent = show ? "Hide" : "Show";
+    }
+    if (e.target.closest("[data-tok-copy]")) {
+      const value = q("[data-tok-value]").value;
+      try { await navigator.clipboard.writeText(value); toast("Copied."); }
+      catch (err) { const input = q("[data-tok-value]"); input.type = "text"; input.select(); document.execCommand("copy"); input.type = "password"; toast("Copied."); }
+    }
+    if (e.target.closest("[data-tok-done]")) q("[data-tok-new]").innerHTML = "";
+  });
+  load();
 }
 // ---- create your own theme (1.37.0) ----
 // The Themes card gets a form: type the colours (or upload a .json theme file), preview it on the

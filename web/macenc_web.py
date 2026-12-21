@@ -628,6 +628,10 @@ def public_settings():
     for section, key in (*SECRET_FIELDS, *features.secret_fields()):   # never send secrets back to the browser
         cfg[section][key + "_set"] = bool(cfg[section].get(key))
         cfg[section][key] = ""
+    # API tokens (features/api_access.py): the browser gets only a count; the list comes from
+    # /api/api-tokens without the secret (the hand-typed token of before 1.48.0 included). (1.48.0)
+    if isinstance(cfg.get("api_access"), dict):
+        cfg["api_access"] = {"tokens": len(cfg["api_access"].get("tokens") or []) + bool(cfg["api_access"].get("token"))}
     for app in ("radarr", "sonarr"):
         cfg["arr"][app]["api_key_set"] = bool(cfg["arr"][app]["api_key"])
         cfg["arr"][app]["api_key"] = ""
