@@ -2,6 +2,14 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.45.1 – 2026-12-20
+- **A GPU on another PC no longer gets stuck on music.** Music is encoded on the CPU of the PC that has
+  the files, so a worker on another machine turned every music file down — and asked again at once.
+  With music in the backlog it did that for hours (one worker used 7 hours of CPU time), never noticed
+  a stop request (a restart waited 30 minutes for it), and each queued music file it turned down was
+  dropped from the queue until the next scan put it back. Now such a worker is simply never offered
+  music: it encodes movies and TV, or waits, and queued music stays in the queue for this PC.
+
 ## 1.45.0 – 2026-12-20
 - **Settings → Encoding is split by what is encoded: Movies, TV shows, Music and All files.** A bar at
   the top of the page switches between them, so each one shows only its own settings.

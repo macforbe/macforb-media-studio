@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.45.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.45.1"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -467,6 +467,16 @@ def ssh_cmd(m, extra=()):
             *extra, "-p", str(m.get("port") or 22), f'{m["user"]}@{m["host"]}']
 
 
+def worker_is_remote(worker_id, cfg=None):
+    """True when this worker's GPU is in another machine (reached over SSH), so files are copied there."""
+    cfg = cfg or load_config()
+    try:
+        worker = workers(cfg)[worker_id]
+        return machines(cfg)[worker["machine"]]["type"] == "ssh"
+    except (KeyError, TypeError):
+        return False                       # unknown worker: treat it like this PC's (the old behaviour)
+
+
 def worker_env(wid):
     """Shell variables encode.sh needs for one worker (eval'd by encode.sh and mediaenc)."""
     cfg = load_config()
@@ -859,6 +869,12 @@ def pick(worker, list_file=None, audio_ok=False):
     an older one still running isn't offered them."""
     cfg = load_config()
     claimed = claimed_paths()
+    # Music is encoded on the CPU of the PC that has the files, so a worker on another machine is never
+    # offered it, and a queued music file stays in the queue for a local worker. Before 1.45.1 a remote
+    # worker was handed it, turned it down and asked again at once: the queue row was already deleted
+    # (the file was lost from the queue until the next scan) and a backlog file came back every time,
+    # so the worker spun on pick() for hours and never noticed a stop request.
+    music_ok = audio_ok and not worker_is_remote(worker, cfg)
     # The Music scan writes while it walks the folders, so this read can meet a locked database.
     # Waiting is the whole answer: pick() runs every 30 seconds and the scan finishes, so waiting
     # turns a "database is locked" crash into a pick a moment later. (1.43.1)
@@ -885,13 +901,15 @@ def pick(worker, list_file=None, audio_ok=False):
                 continue                              # unreadable: leave it, another pass can try
             if waiting_for_season(path, added, cfg):
                 continue                              # more of this season is still arriving: do it all together
+            if MUSIC_EXT.search(path) and not music_ok:
+                continue                              # music waits in the queue for a worker that can do it
             con.execute("DELETE FROM queue WHERE id=?", (queue_id,))
             reason = excluded(path, cfg)
             if reason:                                # "Never encode" on its details page: drop it from the queue
                 log_line(f"QUEUE skip ({reason}): {path}")
                 continue
-            if audio_ok and MUSIC_EXT.search(path):
-                return f"MUSIC\t{path}"               # a music file (features/music.py): Opus on the CPU
+            if music_ok and MUSIC_EXT.search(path):
+                return f"MUSIC\t{path}"               # a music file (features/music.py): encoded on the CPU
             return f"QUEUE\t{path}"
         if list_file and Path(list_file).resolve() != CANDIDATES.resolve():
             items = [item for item in read_candidates(list_file) if item["path"] not in claimed]
@@ -901,7 +919,9 @@ def pick(worker, list_file=None, audio_ok=False):
         for item in items:
             if item["path"] in queued or not os.path.isfile(item["path"]):
                 continue
-            if audio_ok and MUSIC_EXT.search(item["path"]):
+            if MUSIC_EXT.search(item["path"]) and not music_ok:
+                continue                                    # music is for a local worker (see music_ok above)
+            if music_ok and MUSIC_EXT.search(item["path"]):
                 return f"MUSIC\t{item['path']}"             # music backlog (features/music.py): Opus on the CPU
             return f"BACKLOG\t{item['res']}\t{item['hdr']}\t{item['kbps']}\t{item['path']}"
         # The video backlog is done: shrink the audio of files whose video is already small
