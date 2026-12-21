@@ -2,6 +2,23 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.47.0 – 2026-12-20
+- **The Music tab works again behind Cloudflare.** Cloudflare's browser cache kept an old copy of the
+  Music tab's script for hours, so the page stayed empty and Save folders / Scan now did nothing. Every
+  feature file's address now carries the version (music.js?v=1.47.0), so no browser or proxy can run an
+  old copy with a newer page.
+- **Music library: artists → albums → songs, with pictures.** The Music tab shows the artists (Lidarr's
+  artist photo, or a cover), click one for its albums (the cover from the album folder, Lidarr, the songs
+  themselves, or MusicBrainz / Cover Art Archive online), and an album for its songs: encoded, queued,
+  left as is (hover for why) or not queued yet, with "Encode next". 120 tiles at a time and a search box,
+  so 10,000 songs never land on one page. Pictures are made once as small thumbnails in the data folder.
+  New setting: Settings → Encoding → Music → Look up missing album covers online (on).
+- **Dashboard → Music groups the queue and the waiting songs by artist and album** (click one to see its songs).
+- **Scan now runs in the background** and shows how far it is. It used to make the page wait for the whole
+  scan (about 13 minutes for 7,800 songs), and the browser or Cloudflare gave up first.
+- **The dashboard refreshes far faster with music queued**: no movie-poster lookup for songs
+  (3,600 queued songs made each refresh take 7 seconds).
+
 ## 1.46.1 – 2026-12-20
 - **The Music tab no longer stays empty when its list can't be loaded.** It showed the error in a
   short pop-up only and left the page blank (no format menus, counts or folders). Now it says

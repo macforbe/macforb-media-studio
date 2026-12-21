@@ -67,6 +67,7 @@ read the file itself; most start with a plain-English docstring.
 | `features/keep_originals.py` | The optional safety net: move originals to `.macenc-originals`, keep 14 days, restore/re-encode. |
 | `features/legal.py` | Public /privacy, /cookies, /terms pages. |
 | `features/local_posters.py` | Posters without Radarr/Sonarr: local artwork, MKV/MP4 covers, TMDB, or a frame from the video. |
+| `music_library.py` | Music library (1.47.0): the music folders as artists → albums → songs (`artists_list`, `albums_list`, `songs_list`) and their thumbnails in `<data>/music-art/` (`art_file`: album folder → Lidarr → embedded cover → MusicBrainz/Cover Art Archive). Used by features/music.py `/api/music/library` and `/api/music/art`. |
 | `features/music.py` | Music (1.43.0): music folders scanned like movies/TV, re-encoded on the CPU to the format, bitrate, sample rate, channels and FLAC level picked on Settings → Encoding → Music (Opus 192k by default; core.music_args builds the ffmpeg options, 1.45.0), optional read-only Lidarr connection, the "Music" tab. |
 | `features/new.py` | The "New" tab: recently added movies/shows. |
 | `features/reencode_check.py` | Re-encode detection (1.38.0): bits per pixel + the encoder name in the file's metadata + bytes per second of runtime, through the "exclude" hook. Warn-only by default. |

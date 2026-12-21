@@ -13,6 +13,14 @@
         Lidarr is optional; macenc only asks it questions, it never changes anything there.</p>
     </section>
     <div id="musStats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px"></div>
+    <!-- 1.47.0: the library as artists → albums → songs, with covers, instead of one long list of songs -->
+    <section class="card" id="musLib">
+      <div class="row ml-head">
+        <h2 id="mlCrumbs">Library</h2>
+        <input type="text" id="mlSearch" placeholder="Find an artist or album…">
+      </div>
+      <div id="mlBody"><div class="muted">Loading…</div></div>
+    </section>
     <section class="card" id="musLidarr"></section>
     <section class="card">
       <h2>Music folders</h2>
@@ -22,6 +30,7 @@
         <button type="button" id="musAddFolder">+ Add music folder</button>
         <button type="button" class="primary" id="musSaveFolders">Save folders</button>
         <button type="button" id="musScanNow">Scan now</button>
+        <span class="muted small" id="musScanNote"></span>
       </div>
     </section>
   </main>
