@@ -1,24 +1,25 @@
-"""Music (1.43.0): turn music files in your music folders into Opus, the same way the movies/TV encoder does.
+"""Music (1.43.0): re-encode music files in your music folders to a smaller format, the same way the
+movies/TV encoder does. Opus at 192k by default; the format and bitrate are yours to pick (1.44.0).
 
 Adds: the "Music" tab (web/features/music.html/.js/.css), its own music folders in Settings → Library,
-its settings card (Integrations: Lidarr address, API key, quality preset), GET /api/music,
+its settings card (Integrations: format, bitrate, Lidarr address, API key), GET /api/music,
 POST /api/music/test (Lidarr test) and a background job that queues new music files.
 
 How it works
   - The hourly scan (and a job here) looks through the music folders for music files that are big
-    enough to be worth re-encoding for the chosen preset, and queues them.
-  - encode.sh re-encodes them: the whole file becomes one Opus audio stream (libopus, the preset's
-    bitrate) in an .opus file. No video, no GPU: audio encoding is done by the CPU.
+    enough to be worth re-encoding in the chosen format, and queues them.
+  - encode.sh re-encodes them: the whole file becomes one audio stream in the chosen format at the
+    chosen bitrate. No video, no GPU: audio encoding is done by the CPU.
   - A file is queued only when re-encoding it actually saves something: its encoded size is
-    estimated from its length and the preset's bitrate, and a file that would not get smaller
-    (or smaller by a worthwhile amount) is left alone. An .opus we made is left alone too.
+    estimated from its length and the bitrate, and a file that would not get smaller (or smaller by
+    a worthwhile amount) is left alone. Opus files, and files already in the chosen format, are left alone.
   - Lidarr is optional: when it's set up, the page shows whether it's reachable and lists its
     artists so you can check what it sees. Nothing is changed in Lidarr.
 
-Presets (Settings → Integrations → Music) — the number is what a whole album would weigh:
-  small     128k Opus, under ~72 MB    (for car/phone listening)
-  balanced  192k Opus, under ~108 MB   (the default; transparent for most listeners)
-  high      256k Opus, under ~144 MB   (the biggest, still much smaller than the original)
+Format and bitrate (Settings → Integrations → Music, and the two menus on the Music tab):
+  format   Opus (.opus, the default: best sound for the size), AAC (.m4a, plays almost everywhere),
+           MP3 (.mp3, plays on everything) or FLAC (.flac, lossless: only shrinks WAV/AIFF, no bitrate)
+  bitrate  96k to 320k; 192k is the default (transparent for most listeners in Opus)
 """
 import json, os, subprocess, time, urllib.error, urllib.parse, urllib.request
 
@@ -69,10 +70,24 @@ def lidarr_artists(cfg, search=""):
 
 
 # ------------------------------------------------------------- scanning ---
-def preset_name(cfg):
-    """Which preset is chosen: "small", "balanced" or "high" (used for the size thresholds)."""
-    name = (cfg.get("music") or {}).get("preset", "balanced")
-    return name if name in core.MUSIC_TARGET_BYTES else "balanced"
+def chosen_format(cfg):
+    """The format chosen on Settings → Music: "opus" (the default), "aac", "mp3" or "flac"."""
+    name = (cfg.get("music") or {}).get("format", "opus")
+    return name if name in core.MUSIC_FORMATS else "opus"
+
+
+def audio_codec(path):
+    """The first audio stream's codec name ("aac", "alac", "flac"...), or "" when it can't be read."""
+    try:
+        return subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                               "-show_entries", "stream=codec_name", "-of", "csv=p=0", path],
+                              capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+# Uncompressed originals: the only files FLAC (lossless) makes much smaller, to about 60% of their size.
+UNCOMPRESSED_EXTENSIONS = (".wav", ".aif", ".aiff")
 
 
 def audio_bitrate(path):
@@ -87,13 +102,17 @@ def audio_bitrate(path):
         return 0
 
 
-def estimate_encoded_size(path, size, bitrate):
-    """What this file would weigh as Opus at `bitrate`, in bytes — without encoding it.
+def estimate_encoded_size(path, size, bitrate, music_format="opus"):
+    """What this file would weigh in `music_format` at `bitrate`, in bytes — without encoding it.
 
-    `bitrate` is the preset's string, e.g. "192k". Opus is close to constant bitrate for music, so a
-    whole track is about its bitrate times its length, and that length is read from the file. When
-    the length can't be read the file's own bitrate stands in: a file already at or under the
-    target bitrate cannot get much smaller, so it is left alone."""
+    `bitrate` is the chosen string, e.g. "192k". Opus, AAC and MP3 are close to constant bitrate for
+    music, so a whole track is about its bitrate times its length, and that length is read from the
+    file. When the length can't be read the file's own bitrate stands in: a file already at or under
+    the target bitrate cannot get much smaller, so it is left alone.
+    FLAC is lossless and has no bitrate: an uncompressed WAV/AIFF shrinks to about 60%, anything else
+    (already FLAC/ALAC, or a lossy MP3/AAC that FLAC would only make bigger) is left alone."""
+    if core.MUSIC_FORMATS[music_format][2]:
+        return size * 6 // 10 if path.lower().endswith(UNCOMPRESSED_EXTENSIONS) else size
     length = audio_length_seconds(path)
     kbps = bitrate_kbps(bitrate)
     if length and kbps:
@@ -105,7 +124,7 @@ def estimate_encoded_size(path, size, bitrate):
 
 
 def bitrate_kbps(bitrate):
-    """A preset's bitrate as a whole number of kbps: "192k" -> 192, "192" -> 192, anything else -> 0."""
+    """A bitrate as a whole number of kbps: "192k" -> 192, "192" -> 192, anything else -> 0."""
     digits = "".join(ch for ch in str(bitrate) if ch.isdigit())
     return int(digits) if digits else 0
 
@@ -122,11 +141,11 @@ def audio_length_seconds(path):
 
 
 def scan_music_folders(cfg, report=lambda s: None):
-    """Walk the music folders; queue every music file big enough for the chosen preset.
+    """Walk the music folders; queue every music file worth re-encoding in the chosen format.
 
     A file is skipped when it was already encoded by us, was already judged too small, is already
-    queued, is being encoded right now, is "Never encode", is already a small Opus file, or is
-    smaller than MUSIC_MIN_ENCODE_BYTES (an .opus that size is fine as it is). Returns a summary dict.
+    queued, is being encoded right now, is "Never encode", is already Opus or already in the chosen
+    format, or is smaller than MUSIC_MIN_ENCODE_BYTES. Returns a summary dict.
 
     What makes a file worth encoding is the SAVING, not its size: a 200 MB FLAC already encoded to
     Opus only saves a few MB, while a 200 MB FLAC of 320 kbps MP3 or a WAV saves far more. So the
@@ -136,7 +155,8 @@ def scan_music_folders(cfg, report=lambda s: None):
     scan_status()["running"] = True
     summary = {"folders": core.watch_folders(cfg, ("music",)), "found": 0, "queued": 0,
                "already": 0, "small": 0, "started": time.time()}
-    bitrate, min_saving, container = core.music_preset(cfg)
+    bitrate, min_saving, container, encoder = core.music_preset(cfg)
+    music_format = chosen_format(cfg)
     done, skipped = core.read_done(), core.read_skipped()
     queued = {item["file"] for item in core.queue_items()}
     claimed = core.claimed_paths()
@@ -158,21 +178,23 @@ def scan_music_folders(cfg, report=lambda s: None):
                 size = os.stat(path).st_size
             except OSError:
                 continue
-            # An .opus file is already our format, so there is nothing to gain: leave it alone.
-            if os.path.splitext(path)[1].lower() == ".opus":
+            # Opus is already the most efficient format, so re-encoding one only loses sound; and a
+            # file already in the chosen format has nothing to gain either. An .m4a may be lossless
+            # ALAC rather than AAC, so its codec decides.
+            extension = os.path.splitext(path)[1].lower()
+            if extension == ".opus" or (extension == "." + container and
+                                        (container != "m4a" or audio_codec(path) == "aac")):
                 summary["already"] += 1
                 continue
-            # What the file would weigh as Opus is compared with the file itself: the preset's
-            # number is the size a whole album would reach, so it is the size we aim for, and a file
-            # already at or under it is as small as this preset makes it and is left alone.
-            # (1.43.0 compared the file's own size to the number instead, which is why a 96 MB FLAC
-            # was called "already small" against a 108 MB balanced target and never queued.)
+            # What the file would weigh in the chosen format is compared with the file itself (below).
+            # (1.43.0 compared the file's own size to a fixed target instead, which is why a 96 MB FLAC
+            # was called "already small" against a 108 MB target and never queued.)
             if size < core.MUSIC_MIN_ENCODE_BYTES:
                 summary["small"] += 1
-                continue                      # too small for Opus to save anything worth the CPU
-            # min_saving is the smallest share of the file we want to win. A file whose Opus size is
+                continue                      # too small to save anything worth the CPU
+            # min_saving is the smallest share of the file we want to win. A file whose new size is
             # already close to its own size has nothing left to give, so it is left alone.
-            if estimate_encoded_size(path, size, bitrate) >= size * (100 - min_saving) / 100:
+            if estimate_encoded_size(path, size, bitrate, music_format) >= size * (100 - min_saving) / 100:
                 summary["already"] += 1
                 continue                      # not enough saving left for the CPU to be worth it
             if core.add_to_queue(con, path, "music"):
@@ -183,15 +205,16 @@ def scan_music_folders(cfg, report=lambda s: None):
     summary["finished"] = time.time()
     scan_status()["running"] = False
     core.log_line(f"MUSIC scan: {summary['queued']} new of {summary['found']} music files "
-                  f"({summary['small']} already small, {summary['already']} done/queued), preset {bitrate}")
+                  f"({summary['small']} already small, {summary['already']} done/queued), "
+                  f"{music_format} {'lossless' if music_format == 'flac' else bitrate}")
     return summary
 
 
 def music_status(cfg):
     """Numbers for the Music tab: totals for the library, counts of what was queued/encoded,
-    and the size the whole library would be at the chosen preset (an estimate)."""
+    and the chosen format and bitrate (with the choices, for the Music tab's two menus)."""
     folders = core.watch_folders(cfg, ("music",))
-    bitrate, min_saving, container = core.music_preset(cfg)
+    bitrate, min_saving, container, encoder = core.music_preset(cfg)
     done = core.read_done()
     queued_music = [item for item in core.queue_items() if core.MUSIC_EXT.search(item["file"])]
     total_files = total_bytes = 0
@@ -208,8 +231,8 @@ def music_status(cfg):
                if core.MUSIC_EXT.search(path) and any(path.startswith(f + "/") for f in folders)}
     saved = sum(before - after for before, after in encoded.values())
     return {"folders": folders, "files": total_files, "bytes": total_bytes,
-            "preset": {"bitrate": bitrate, "min_saving": min_saving, "container": container,
-                       "chosen": (cfg.get("music") or {}).get("preset", "balanced")},
+            "music_format": {"format": chosen_format(cfg), "bitrate": bitrate, "min_saving": min_saving,
+                             "container": container, "formats": FORMAT_OPTIONS, "bitrates": BITRATE_OPTIONS},
             "encoded": len(encoded), "saved": saved, "queued": len(queued_music)}
 
 
@@ -299,26 +322,39 @@ def toggle(turn_on):
     cfg = core.load_config()
     cfg.setdefault("music", {})["enabled"] = bool(turn_on)
     core.save_config(cfg)
-    return ("Music encoding on: new music files are queued to Opus automatically." if turn_on
+    return ("Music encoding on: new music files are queued automatically." if turn_on
             else "Music encoding off: nothing new is queued.")
+
+
+# The choices in the two menus (Settings card and Music tab). Opus at 192k is the default.
+FORMAT_OPTIONS = [["opus", "Opus (.opus) — best sound for the size (recommended)"],
+                  ["aac", "AAC (.m4a) — plays almost everywhere, Apple devices and cars too"],
+                  ["mp3", "MP3 (.mp3) — plays on everything, bigger for the same sound"],
+                  ["flac", "FLAC (.flac) — lossless; only shrinks WAV/AIFF, bitrate not used"]]
+BITRATE_OPTIONS = [["96k", "96 kbps — smallest, fine for speech and on the go"],
+                   ["128k", "128 kbps — small, good on a phone or in the car"],
+                   ["160k", "160 kbps — very good"],
+                   ["192k", "192 kbps — recommended (transparent for most in Opus)"],
+                   ["256k", "256 kbps — high (a safe choice for AAC)"],
+                   ["320k", "320 kbps — highest (the top for MP3)"]]
 
 
 FEATURE = Feature(
     name="music", title="Music",
-    description=("Re-encode the music in your music folders to Opus so it takes far less space and still "
-                 "sounds the same. Pick the quality preset; the encoder runs on this PC's CPU "
+    description=("Re-encode the music in your music folders so it takes far less space and still sounds the "
+                 "same. Pick the format and bitrate (Opus at 192k by default); the encoder runs on this PC's CPU "
                  "(there's no GPU audio encoder). Lidarr is optional."),
     settings="music",
-    defaults={"enabled": True, "preset": "balanced", "lidarr_url": "http://192.168.1.36:8686", "api_key": ""},
+    defaults={"enabled": True, "format": "opus", "bitrate": "192k", "lidarr_url": "", "api_key": ""},
     fields=[
         {"key": "enabled", "label": "Encode music", "type": "bool", "switch": True,
          "on": "On — new music files are queued automatically", "off": "Off — nothing new is queued"},
-        {"key": "preset", "label": "Quality preset", "type": "select",
-         "options": [["small", "Small — 128k, much smaller (great on the go)"],
-                     ["balanced", "Balanced — 192k, recommended (transparent for most)"],
-                     ["high", "High — 256k, biggest, best fidelity"]],
-         "help": "All three use Opus, the best sound at a given size. Balanced is the best size for the quality."},
-        {"key": "lidarr_url", "label": "Lidarr address", "type": "url", "placeholder": "http://192.168.1.36:8686",
+        {"key": "format", "label": "Format", "type": "select", "options": FORMAT_OPTIONS,
+         "help": "Opus is the best sound for the size; AAC or MP3 if a player can't play Opus. Change it any time: "
+                 "new encodes use it, files already encoded stay as they are."},
+        {"key": "bitrate", "label": "Bitrate", "type": "select", "options": BITRATE_OPTIONS,
+         "help": "Higher sounds closer to the original and takes more space. 192k is the default. Not used for FLAC."},
+        {"key": "lidarr_url", "label": "Lidarr address", "type": "url", "placeholder": "http://localhost:8686",
          "help": "Optional. The address of Lidarr on your network."},
         {"key": "api_key", "label": "Lidarr API key", "type": "secret",
          "help": "Optional. Lidarr → Settings → General → API Key. Used read-only: the page only asks Lidarr what it sees."},

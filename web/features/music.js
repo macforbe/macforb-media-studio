@@ -1,4 +1,4 @@
-// Music tab (feature "music", features/music.py): what's in the music folders, the chosen preset,
+// Music tab (feature "music", features/music.py): what's in the music folders, the chosen format and bitrate,
 // Lidarr's view, and the folder list. Uses the page's helpers: $, esc, api, toast, gb, dur, shortDur,
 // busy, browseFolder, settings.
 (() => {
@@ -12,10 +12,13 @@
   function renderMusic() {
     if (!musicData) return;
     const s = musicData;
-    $("musSum").textContent = `${s.files.toLocaleString()} music files · ${gb(s.bytes)} · preset ${s.preset.chosen} (${s.preset.bitrate})`;
+    const chosen = s.music_format;
+    const lossless = chosen.format === "flac";
+    $("musSum").textContent = `${s.files.toLocaleString()} music files · ${gb(s.bytes)} · ` +
+      `${chosen.format.toUpperCase()}${lossless ? " (lossless)" : " " + chosen.bitrate}`;
     $("musStats").innerHTML = [
       tile("In your music folders", `${s.files.toLocaleString()} files`, gb(s.bytes)),
-      tile("Encoded to Opus", s.encoded.toLocaleString(), `${gb(s.saved)} saved`),
+      tile("Encoded", s.encoded.toLocaleString(), `${gb(s.saved)} saved`),
       tile("Waiting in the queue", s.queued.toLocaleString(), "a worker picks them up"),
     ].join("");
 
@@ -30,7 +33,7 @@
     } else {
       box.innerHTML = `<h2>Lidarr (optional)</h2><p class="muted" style="margin:0">${esc(s.lidarr_message)}</p>
         <div class="row gap-s" style="margin-top:8px">
-        <input type="text" id="musLidarrUrl" placeholder="http://192.168.1.36:8686">
+        <input type="text" id="musLidarrUrl" placeholder="http://localhost:8686">
         <input type="password" id="musLidarrKey" placeholder="API key" autocomplete="off">
         <button type="button" id="musLidarrTest">Test Lidarr</button></div>
         <div class="help">Paste the address and the key from Lidarr → Settings → General, then Test.
@@ -46,17 +49,32 @@
       };
     }
     renderFolders();
-    const select = $("musPreset");
-    const labels = {small: "Small — 128k", balanced: "Balanced — 192k", high: "High — 256k"};
-    select.innerHTML = Object.entries(labels)
-      .map(([value, text]) => `<option value="${value}">${text}</option>`).join("");
-    select.value = s.preset.chosen;
-    select.onchange = async () => {
-      try {
-        await api("/api/settings", {music: {preset: select.value}});
-        toast(`Music preset set to ${labels[select.value]}. New encodes use it.`);
-      } catch (err) { toast(err.message); }
+    renderFormatMenus(chosen);
+  }
+
+  // The two menus: format and bitrate. Each saves at once (Settings → Integrations → Music shows the same).
+  function renderFormatMenus(chosen) {
+    const formatMenu = $("musFormat"), bitrateMenu = $("musBitrate");
+    // the bar is narrow: show the short name ("Opus (.opus)", "192 kbps"); the full text is the tooltip
+    const fill = (menu, options, value) => {
+      menu.innerHTML = options.map(([key, text]) =>
+        `<option value="${esc(key)}" title="${esc(text)}">${esc(text.split(" — ")[0])}</option>`).join("");
+      menu.value = value;
     };
+    fill(formatMenu, chosen.formats, chosen.format);
+    fill(bitrateMenu, chosen.bitrates, chosen.bitrate);
+    bitrateMenu.disabled = chosen.format === "flac";          // FLAC is lossless: there is no bitrate to pick
+    bitrateMenu.title = bitrateMenu.disabled ? "FLAC is lossless, so it has no bitrate" : "Bitrate (saved in Settings)";
+    const save = async (changes, what) => {
+      try {
+        await api("/api/settings", {music: changes});
+        toast(`${what} New encodes use it; files already encoded stay as they are.`);
+        loadMusic();
+      } catch (err) { toast(err.message); loadMusic(); }
+    };
+    formatMenu.onchange = () => save({format: formatMenu.value},
+      `Music format set to ${formatMenu.options[formatMenu.selectedIndex].text}.`);
+    bitrateMenu.onchange = () => save({bitrate: bitrateMenu.value}, `Music bitrate set to ${bitrateMenu.value}.`);
   }
 
   async function loadArtists(q) {
@@ -96,9 +114,12 @@
   $("musSaveFolders").onclick = async e => {
     const music = folderValues("musFolders");
     try {
-      // keep movies/tv exactly as they are; only the music list changes
-      const current = (settings && settings.watch_folders) || {};
+      // keep movies/tv exactly as they are; only the music list changes. Read them fresh from the
+      // server: the Settings page's copy is empty until that page has been opened. (1.44.0)
       await busy(e.target, async () => {
+        const current = (await api("/api/settings")).watch_folders || {};
+        if (!(current.movies || []).length && !(current.tv || []).length)
+          throw new Error("Couldn't read your movie and TV folders, so nothing was saved. Reload the page and try again.");
         const r = await api("/api/settings", {watch_folders: {
           movies: current.movies || [], tv: current.tv || [], music}});
         return r.message || "Music folders saved.";

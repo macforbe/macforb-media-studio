@@ -1,12 +1,14 @@
   <main id="musicTab" class="hidden">
     <section class="card mvbar">
       <span class="nw-sub"><b>Music</b></span>
-      <select id="musPreset" title="Quality preset (saved in Settings)"></select>
+      <select id="musFormat" title="Format (saved in Settings)"></select>
+      <select id="musBitrate" title="Bitrate (saved in Settings)"></select>
       <button id="musRefresh">Refresh</button>
       <span id="musSum" class="muted"></span>
     </section>
     <section class="card" id="musHelp">
-      <p class="muted" style="margin:0">Music files in your music folders are re-encoded to Opus — far smaller, same sound.
+      <p class="muted" style="margin:0">Music files in your music folders are re-encoded to the format and bitrate picked above —
+        Opus at 192k unless you change it: far smaller, same sound. Change either one any time; new encodes use it.
         Files already small enough are left alone. The encoder runs on a PC's CPU (there's no GPU audio encoder).
         Lidarr is optional; macenc only asks it questions, it never changes anything there.</p>
     </section>
