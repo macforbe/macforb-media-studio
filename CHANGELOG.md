@@ -2,6 +2,18 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.48.0 – 2026-12-20
+- **API tokens, one per app.** Settings → General → API access now lists your tokens and has a
+  "Generate token" button: name it after the app (Home Assistant, Uptime Kuma, Homepage…), pick when it
+  expires (never, 30 days, 90 days, a year, or a date), and you get a token shaped `macenc-` + 32 letters
+  and digits. It's shown once, hidden as dots with Show and Copy buttons; after that the list shows it as
+  `macenc-****…ab12`, because macenc keeps only a fingerprint (SHA-256) of it. Each token shows when it was
+  made, when it expires and when it was last used, and has a Delete button. An expired token stops working
+  by itself. A token typed in by hand before 1.48.0 keeps working until you delete it.
+- How to connect Uptime Kuma, Home Assistant and Homepage is explained on the card, with this PC's address.
+- Tokens are never sent to the browser with the other settings any more (the old hand-typed one was hidden
+  by its password field only).
+
 ## 1.47.0 – 2026-12-20
 - **The Music tab works again behind Cloudflare.** Cloudflare's browser cache kept an old copy of the
   Music tab's script for hours, so the page stayed empty and Save folders / Scan now did nothing. Every

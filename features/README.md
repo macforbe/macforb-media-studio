@@ -94,3 +94,5 @@ Use ids that start with your feature's name (`mineOut`): element ids must be uni
 1. Restart the dashboard: `systemctl --user restart macenc-web`.
 2. Add the files to `FILES` in `make-release.sh` (the whole `features/` and `web/features/` folders are
    already included) and raise the version (rules.md).
+
+- `custom_card=True` (1.48.0): the feature gets a settings card even with no fields; the page draws its contents itself (API access's token list, `apiTokens` in web/index.html).

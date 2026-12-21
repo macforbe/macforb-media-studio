@@ -44,7 +44,8 @@ NAME = re.compile(r"^[a-z][a-z0-9_]{1,30}$")
 
 class Feature:
     def __init__(self, name, title, description="", settings=None, defaults=None, fields=(), settings_page="integrations",
-                 validate=None, get=None, post=None, public_get=None, tab=None, jobs=(), hooks=None, toggle=None):
+                 validate=None, get=None, post=None, public_get=None, tab=None, jobs=(), hooks=None, toggle=None,
+                 custom_card=False):
         """name: short id (also the file name). settings: its section in config.json (often the same as name).
         fields: [{"key", "label", "type": one of FIELD_TYPES, "help", "min", "max", "options", "placeholder"}].
         A "bool" field with "switch": True is drawn as a big On/Off switch at the top of the card that saves at once;
@@ -52,7 +53,9 @@ class Feature:
         validate(section, cfg): extra checks after the fields are saved; raise ValueError("plain English") to refuse.
         tab: {"label": "New", "after": "dash"} (after: the id of the tab it goes behind).
              {"hidden": True}: a page with no tab button, opened by the feature's own JS (showTab("<name>")).
-        jobs: [{"name": "...", "every": seconds, "run": function}]. toggle(turn_on) → message."""
+        jobs: [{"name": "...", "every": seconds, "run": function}]. toggle(turn_on) → message.
+        custom_card: the settings card is drawn by the page's own code (like API access's token list, 1.48.0),
+        so it gets a card even with no fields."""
         if not NAME.match(name):
             raise ValueError(f"feature name {name!r}: lowercase letters, numbers and _ only")
         for field in fields:
@@ -67,12 +70,14 @@ class Feature:
         self.get, self.post, self.tab = get or {}, post or {}, tab
         self.public_get = public_get or {}
         self.jobs, self.hooks, self.toggle = list(jobs), hooks or {}, toggle
+        self.custom_card = custom_card
 
     def public(self):
         """What the web page needs to know (no functions, no secrets)."""
         files = {kind: (WEB_DIR / f"{self.name}.{kind}").is_file() for kind in ("html", "js", "css")}
         return {"name": self.name, "title": self.title, "description": self.description, "section": self.settings,
-                "settings_page": self.settings_page, "fields": self.fields, "tab": self.tab, "files": files}
+                "settings_page": self.settings_page, "fields": self.fields, "tab": self.tab, "files": files,
+                "custom_card": self.custom_card}
 
 
 _loaded = {"features": None, "errors": []}
