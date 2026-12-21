@@ -139,18 +139,115 @@
       loadMusic();
     } catch (err) { toast(err.message); }
   };
+  // The scan runs on the server in the background (1.47.0): show how far it is, then what it found.
+  let scanPoll = null;
   $("musScanNow").onclick = async e => {
-    const button = e.target; button.disabled = true;
     try {
       const r = await api("/api/music/scan", {});
       toast(r.message || "Music scan started.");
     } catch (err) { toast(err.message); }
-    button.disabled = false;
-    setTimeout(loadMusic, 3000);
+    watchScan();
   };
+  async function watchScan() {
+    clearTimeout(scanPoll);
+    let scan;
+    try { scan = (await api("/api/music")).scan || {}; } catch (e) { return; }
+    const button = $("musScanNow"), note = $("musScanNote");
+    button.disabled = !!scan.running;
+    if (note) note.textContent = scan.running ? `Scanning… ${scan.progress ? scan.progress.toLocaleString() + " files looked at" : ""}` : (scan.message || "");
+    if (scan.running) scanPoll = setTimeout(watchScan, 2000);
+    else if (scan.message) { loadMusic(); loadLibrary(true); }
+  }
+
+  // ---- the library: artists → albums → songs (1.47.0) ----
+  // Only one level is drawn at a time, and the artist page shows 120 tiles at once, so a library of
+  // 10,000 songs never becomes one long page. Covers come from /api/music/art (made once on the server).
+  const lib = {artist: null, album: null, shown: 120, data: null, key: ""};
+  const artUrl = (artist, album) => "/api/music/art?artist=" + encodeURIComponent(artist) + (album ? "&album=" + encodeURIComponent(album) : "");
+  const initials = name => esc((name.replace(/^the\s+/i, "").match(/[\p{L}\p{N}]/u) || ["♪"])[0].toUpperCase());
+  const songsWord = n => `${n.toLocaleString()} song${n === 1 ? "" : "s"}`;
+  const sizeText = bytes => bytes >= 1e9 ? gb(bytes) : (bytes / 1e6).toFixed(0) + " MB";
+  const STATE_TEXT = {encoded: "Encoded", queued: "Queued", encoding: "Encoding now", kept: "Left as is", waiting: "Not queued yet"};
+  function tileHtml(kind, name, sub, artist, album) {
+    return `<button type="button" class="ml-tile ${kind}" data-ml-${kind}="${esc(name)}" title="${esc(name)}">
+      <div class="art"><div class="ph">${initials(name)}</div><img loading="lazy" alt="" src="${artUrl(artist, album)}" onerror="this.remove()"></div>
+      <div class="t">${esc(name)}</div><div class="s">${esc(sub)}</div></button>`;
+  }
+  function crumbs() {
+    const parts = [lib.artist ? `<a data-ml-go="home">Library</a>` : "Library"];
+    if (lib.artist) parts.push(lib.album ? `<a data-ml-go="artist">${esc(lib.artist)}</a>` : esc(lib.artist));
+    if (lib.album) parts.push(esc(lib.album));
+    $("mlCrumbs").innerHTML = parts.join(`<span class="sep">›</span>`);
+    $("mlSearch").classList.toggle("hidden", !!lib.artist);
+  }
+  async function loadLibrary(fresh) {
+    const body = $("mlBody");
+    const key = JSON.stringify([lib.artist, lib.album, $("mlSearch").value.trim()]);
+    let url = "/api/music/library?";
+    if (lib.artist) url += "artist=" + encodeURIComponent(lib.artist);
+    if (lib.album) url += "&album=" + encodeURIComponent(lib.album);
+    if (!lib.artist && $("mlSearch").value.trim()) url += "q=" + encodeURIComponent($("mlSearch").value.trim());
+    if (fresh) url += "&fresh=1";
+    crumbs();
+    if (lib.key !== key) body.innerHTML = `<div class="muted">Loading…</div>`;
+    try { lib.data = await api(url); } catch (e) { body.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    lib.key = key;
+    renderLibrary();
+  }
+  function renderLibrary() {
+    const body = $("mlBody"), d = lib.data;
+    if (d.songs) {
+      const total = d.songs.reduce((n, s) => n + s.size, 0), encoded = d.songs.filter(s => s.state === "encoded").length;
+      let disc = null;
+      const rows = d.songs.map(s => {
+        const head = s.disc && s.disc !== disc ? `<tr><td colspan="4" class="muted small"><b>${esc(s.disc)}</b></td></tr>` : "";
+        disc = s.disc;
+        const canQueue = (s.state === "kept" || s.state === "waiting") && s.ext !== "opus";
+        return head + `<tr><td class="name">${esc(s.name.replace(/\.[^.]+$/, ""))}</td><td class="muted small">${esc(s.ext.toUpperCase())}</td>
+          <td class="num">${sizeText(s.size)}</td>
+          <td class="num"><span class="ml-state ${s.state}"${s.why ? ` title="${esc(s.why)}"` : ""}>${STATE_TEXT[s.state] || s.state}</span>
+          ${canQueue ? ` <button data-add="${esc(s.file)}">Encode next</button>` : ""}</td></tr>`;
+      }).join("");
+      body.innerHTML = `<div class="ml-album"><div class="art"><img alt="" src="${artUrl(d.artist, d.album)}" onerror="this.remove()"></div>
+        <div><div class="muted">${songsWord(d.songs.length)} · ${sizeText(total)} · ${encoded} encoded</div>
+        <div class="scroll" style="max-height:640px;margin-top:8px"><table><thead><tr><th>Song</th><th>Type</th><th class="num">Size</th><th class="num"></th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+        <div class="muted small" style="margin-top:6px">"Left as is": looked at and not worth encoding (hover for why); Opus files are never re-encoded.
+        "Not queued yet": the next music scan decides.</div></div></div>`;
+      return;
+    }
+    const items = d.albums || d.artists || [];
+    if (!items.length) {
+      body.innerHTML = `<div class="muted">${d.albums ? "No albums." : $("mlSearch").value.trim() ? "Nothing matches." : "No music found in the music folders yet."}</div>`;
+      return;
+    }
+    const shown = items.slice(0, lib.shown);
+    const tiles = d.albums
+      ? shown.map(a => tileHtml("album", a.name, `${songsWord(a.songs)} · ${a.encoded}/${a.songs} encoded`, d.artist, a.name))
+      : shown.map(a => tileHtml("artist", a.name, `${a.albums} album${a.albums === 1 ? "" : "s"} · ${songsWord(a.songs)}`, a.name));
+    body.innerHTML = `<div class="muted small">${d.albums ? `${items.length} albums` : `${items.length} artists`}</div>
+      <div class="ml-grid">${tiles.join("")}</div>` +
+      (items.length > lib.shown ? `<div class="ml-more"><button type="button" data-ml-more="1">Show more (${items.length - lib.shown} left)</button></div>` : "");
+  }
+  $("mlBody").addEventListener("click", e => {
+    const el = e.target.closest("[data-ml-artist],[data-ml-album],[data-ml-more]");
+    if (!el) return;
+    if (el.dataset.mlMore) { lib.shown += 120; renderLibrary(); return; }
+    if (el.dataset.mlArtist != null) { lib.artist = el.dataset.mlArtist; lib.album = null; }
+    else { lib.album = el.dataset.mlAlbum; }
+    lib.shown = 120; loadLibrary(); $("musLib").scrollIntoView({behavior: "smooth", block: "start"});
+  });
+  $("mlCrumbs").addEventListener("click", e => {
+    const go = e.target.closest("[data-ml-go]"); if (!go) return;
+    if (go.dataset.mlGo === "home") { lib.artist = null; lib.album = null; } else { lib.album = null; }
+    lib.shown = 120; loadLibrary();
+  });
+  let searchTimer = null;
+  $("mlSearch").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { lib.shown = 120; loadLibrary(); }, 250); });
 
   macenc.tab("music", {
     async open() {
+      loadLibrary(); watchScan();
       await loadMusic();
       clearInterval(musicTimer); musicTimer = setInterval(() => { if (!document.hidden) loadMusic(); }, 30000);
     },

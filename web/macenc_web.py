@@ -488,7 +488,8 @@ class Encoder:
             if time.time() - self.status_cache["at"] > 2:
                 cfg = core.load_config()
                 self.status_cache = {"at": time.time(), "data": {
-                    "workers": [self.worker(worker) for worker in worker_map()], "queue": [dict(item, poster=poster_query(item["file"])) for item in core.queue_items()],
+                    "workers": [self.worker(worker) for worker in worker_map()], "queue": [dict(item, poster="" if core.MUSIC_EXT.search(item["file"]) else poster_query(item["file"]))
+                              for item in core.queue_items()],   # songs have no movie poster (1.47.0: 3,600 songs took 7 s)
                     "summary": self.summary(), "system": STATS.snapshot(), "log": self.log_tail(),
                     "backlog_count": len(self.backlog()), "rescan": self.rescan,
                     "backlog_order": cfg["queue"]["backlog_order"], "now": time.time(), "version": core.VERSION}}
@@ -1592,8 +1593,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(404, {"error": "Not found."})
             return self.send(200, found[0], found[1], headers=[("Cache-Control", "no-cache")])
         if path == "/api/features":           # what features/ adds: tabs, settings cards
+            # "version": the page adds it to the address of every feature file (music.js?v=1.46.2), so a browser
+            # or a proxy that keeps files for hours (Cloudflare's Browser Cache TTL) never runs an old copy
+            # with a newer page. (1.46.2)
             return self.send(200, {"features": [feature.public() for feature in features.all_features().values()],
-                                   "errors": features.load_errors()})
+                                   "errors": features.load_errors(), "version": core.VERSION})
         feature_route = features.route("GET", path)
         if feature_route:                     # a route of a feature in features/ (logged-in users only)
             try:
@@ -1603,6 +1607,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, result)
             except ValueError as error:
                 return self.send(400, {"error": str(error)})
+            except LookupError as error:          # nothing there (e.g. no cover for this album): 404
+                return self.send(404, {"error": str(error) or "Not found."})
         if path == "/api/movies":
             try:
                 return self.send(200, {"items": library.movies()})

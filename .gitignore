@@ -35,6 +35,7 @@
 !/arr_popularity.py
 !/arr_extras.py
 !/audio_shrink.py
+!/music_library.py
 !/quality_check.py
 !/macenc_guard.py
 !/macenc_stats.py

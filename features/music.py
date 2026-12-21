@@ -258,7 +258,11 @@ def scan_status():
 
 
 def api_music_scan(body):
-    """POST /api/music/scan → run the music scan now (like "Scan now" on the dashboard)."""
+    """POST /api/music/scan → start the music scan now (like "Scan now" on the dashboard).
+    It runs in the background (1.47.0): a big library takes minutes, and a request that waits that long
+    is cut off by the browser or a proxy (Cloudflare gives up after 100 s), so the scan looked like it did
+    nothing. The Music tab shows how far it is (GET /api/music → "scan")."""
+    import threading
     cfg = core.load_config()
     if not (cfg.get("music") or {}).get("enabled", True):
         raise ValueError("Music is switched off (Requirements → Music).")
@@ -267,13 +271,21 @@ def api_music_scan(body):
         raise ValueError("Add a music folder first (Music page or Settings → Folders).")
     if _scan["running"]:
         raise ValueError("A music scan is already running.")
-    _scan["running"] = True
-    try:
-        summary = scan_music_folders(cfg)
-    finally:
-        _scan["running"] = False
-    return {"message": (f"Music scan done: {summary['queued']} new to encode of {summary['found']} "
-                        f"music files ({summary['small']} already small, {summary['already']} done/queued).")}
+    _scan.update(running=True, progress=None, message="")
+
+    def work():
+        try:
+            summary = scan_music_folders(cfg, report=lambda s: _scan.update(progress=s.get("found")))
+            _scan["message"] = (f"Music scan done: {summary['queued']} new to encode of {summary['found']} "
+                                f"music files ({summary['small']} already small, {summary['already']} done/queued).")
+        except Exception as error:
+            _scan["message"] = f"The music scan stopped: {error}"
+        finally:
+            _scan.update(running=False, finished=time.time())
+            import music_library
+            music_library.index(fresh=True)
+    threading.Thread(target=work, daemon=True).start()
+    return {"message": "Music scan started. The page shows when it's done."}
 
 
 def api_music(query):
@@ -282,9 +294,37 @@ def api_music(query):
     cfg = core.load_config()
     result = music_status(cfg)
     result["lidarr"], result["lidarr_message"] = lidarr_status(cfg)
+    result["scan"] = {k: _scan.get(k) for k in ("running", "progress", "message", "finished")}
     if query.get("lidarr") and result["lidarr"]:
         result["artists"] = lidarr_artists(cfg, (query.get("q") or [""])[0])
     return result
+
+
+def api_library(query):
+    """GET /api/music/library (1.47.0): the music folders as artists → albums → songs.
+    No arguments: the artists (?q= filters by artist or album name). ?artist=: that artist's albums.
+    ?artist=&album=: that album's songs. ?fresh=1 walks the folders again now."""
+    import music_library
+    first = lambda name: (query.get(name) or [""])[0]
+    if first("fresh"):
+        music_library.index(fresh=True)
+    artist, album = first("artist"), first("album")
+    if artist and album:
+        return {"artist": artist, "album": album, "songs": music_library.songs_list(artist, album)}
+    if artist:
+        return {"artist": artist, "albums": music_library.albums_list(artist)}
+    return {"artists": music_library.artists_list(first("q"))}
+
+
+def api_art(query):
+    """GET /api/music/art?artist=[&album=] → a small JPEG of the artist or album (1.47.0), 404 if none."""
+    import music_library
+    from macenc_features import Raw
+    first = lambda name: (query.get(name) or [""])[0]
+    picture = music_library.art_file(first("artist"), first("album") or None)
+    if not picture:
+        raise LookupError("No picture.")
+    return Raw(picture.read_bytes(), "image/jpeg", [("Cache-Control", "private, max-age=86400")])
 
 
 def test_lidarr(body):
@@ -359,7 +399,7 @@ FEATURE = Feature(
                  "(there's no GPU audio encoder). Lidarr is optional."),
     settings="music",
     defaults={"enabled": True, "format": "opus", "bitrate": "192k", "sample_rate": "keep", "channels": "keep",
-              "flac_level": "8", "lidarr_url": "", "api_key": ""},
+              "flac_level": "8", "art_online": True, "lidarr_url": "", "api_key": ""},
     fields=[
         {"key": "enabled", "label": "Encode music", "type": "bool", "switch": True,
          "on": "On — new music files are queued automatically", "off": "Off — nothing new is queued"},
@@ -374,6 +414,11 @@ FEATURE = Feature(
          "help": "Keep it for most music. Stereo turns surround albums into two-speaker sound."},
         {"key": "flac_level", "label": "FLAC compression level", "type": "select", "options": FLAC_LEVEL_OPTIONS,
          "help": "Only for FLAC. Every level sounds exactly the same (it's lossless); higher is a little smaller and slower to encode."},
+        {"key": "art_online", "label": "Look up missing album covers online", "type": "bool",
+         "on": "On — covers not in the folder, Lidarr or the songs come from MusicBrainz / Cover Art Archive",
+         "off": "Off — covers only from the album folder, Lidarr and the songs themselves",
+         "help": "For the artists and albums on the Music tab. Only the artist and album names are sent, and each "
+                 "cover is looked up once and kept."},
         # Lidarr has its own card on Settings → Integrations ("card"/"page": drawn apart from the encoding choices)
         {"key": "lidarr_url", "label": "Lidarr address", "type": "url", "placeholder": "http://localhost:8686",
          "card": "Lidarr", "page": "integrations", "help": "Optional. The address of Lidarr on your network."},
@@ -382,7 +427,7 @@ FEATURE = Feature(
     ],
     settings_page="encoding",
     validate=validate,
-    get={"/api/music": api_music},
+    get={"/api/music": api_music, "/api/music/library": api_library, "/api/music/art": api_art},
     post={"/api/music/scan": api_music_scan, "/api/music/test": test_lidarr},
     tab={"label": "Music", "after": "tv"},          # right after TV Shows (1.46.1: "tabTv" matched nothing, so it went last)
     jobs=[{"name": "scan", "every": 600, "run": every_ten_minutes}],
