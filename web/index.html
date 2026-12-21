@@ -1752,7 +1752,8 @@ async function loadFeatures() {
           const button = document.createElement("button");
           button.textContent = f.tab.label || f.title; button.dataset.featureTab = f.name;
           button.onclick = () => showTab(f.name);
-          const after = $(TAB_BUTTONS[f.tab.after]) || document.querySelector(`[data-feature-tab="${f.tab.after}"]`);
+          // "after": a page name (dash, mov, tv…), a button id (tabTv), or another feature's tab
+          const after = $(TAB_BUTTONS[f.tab.after] || f.tab.after) || document.querySelector(`[data-feature-tab="${f.tab.after}"]`);
           if (after) after.after(button); else document.querySelector("nav.tabs").appendChild(button);
         }
       }

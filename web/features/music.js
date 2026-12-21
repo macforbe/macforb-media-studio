@@ -104,8 +104,20 @@
   }
   const folderValues = id => [...$(id).querySelectorAll("input")].map(i => i.value.trim()).filter(Boolean);
 
+  // If the music list can't be read (the server restarting, the database busy with a scan), say so on
+  // the page and try again in 5 seconds. Before 1.46.1 only a short pop-up said it, and the page stayed
+  // empty (no menus, no counts, no folders) until you pressed Refresh.
+  let musicRetry = null;
   async function loadMusic() {
-    try { musicData = await api("/api/music"); } catch (e) { return toast(e.message); }
+    clearTimeout(musicRetry);
+    if (!musicData) $("musSum").textContent = "Loading…";
+    try { musicData = await api("/api/music"); } catch (e) {
+      $("musSum").textContent = `Couldn't load the music list (${e.message}). Trying again…`;
+      // (not while logged out: the login page is showing, and logging in opens the tab again)
+      if (!$("app").classList.contains("hidden"))
+        musicRetry = setTimeout(() => { if (!$("musicTab").classList.contains("hidden") && !$("app").classList.contains("hidden")) loadMusic(); }, 5000);
+      return;
+    }
     renderMusic();
   }
 
@@ -142,6 +154,6 @@
       await loadMusic();
       clearInterval(musicTimer); musicTimer = setInterval(() => { if (!document.hidden) loadMusic(); }, 30000);
     },
-    close() { clearInterval(musicTimer); },
+    close() { clearInterval(musicTimer); clearTimeout(musicRetry); },
   });
 })();

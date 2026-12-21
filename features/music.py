@@ -384,7 +384,7 @@ FEATURE = Feature(
     validate=validate,
     get={"/api/music": api_music},
     post={"/api/music/scan": api_music_scan, "/api/music/test": test_lidarr},
-    tab={"label": "Music", "after": "tabTv"},
+    tab={"label": "Music", "after": "tv"},          # right after TV Shows (1.46.1: "tabTv" matched nothing, so it went last)
     jobs=[{"name": "scan", "every": 600, "run": every_ten_minutes}],
     toggle=toggle,
 )
