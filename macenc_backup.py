@@ -116,7 +116,7 @@ def verify_backup(path):
                         result["problems"].append(f"{name} in the archive is not valid JSON")
             with open(path, "rb") as handle:
                 result["sha256"] = hashlib.sha256(handle.read()).hexdigest()
-    except (OSError, tarfile.TarError) as error:
+    except Exception as error:   # EOFError from a truncated gzip, TarError, OSError: never raise
         result["problems"].append(f"can't unpack it: {error}")
     result["ok"] = not result["problems"]
     return result

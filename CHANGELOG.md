@@ -2,6 +2,10 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.50.1 – 2026-12-21
+- Fix: verifying a truncated backup crashed with an uncaught `EOFError` instead of
+  reporting “can't unpack it”. Verification now reports every bad archive as a problem.
+
 ## 1.50.0 – 2026-12-21
 - **Backup verify & restore.** New **Backups** tab: verify any backup (database integrity,
   settings/login parse, safe extraction) and restore one from the dashboard — it verifies first,
