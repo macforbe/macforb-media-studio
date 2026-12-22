@@ -1,0 +1,23 @@
+name: CI
+
+# macenc is Python stdlib + bash only: no dependencies to install.
+# Every push and pull request: syntax-check everything, then run the unit tests.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python syntax
+        run: python3 -m py_compile *.py web/*.py features/*.py
+      - name: Shell syntax
+        run: bash -n encode.sh mediaenc install.sh uninstall.sh make-release.sh arr-hook.sh
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -v
