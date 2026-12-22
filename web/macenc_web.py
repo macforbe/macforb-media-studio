@@ -1556,8 +1556,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise ValueError("Request too large.")
         return json.loads(self.rfile.read(length) or b"{}")
 
+    def peer_is_trusted(self):
+        """True when this connection comes from a trusted proxy (Settings → Security),
+        the same rule security.client_ip() uses for forwarded headers. (1.48.5)"""
+        try:
+            addr = ipaddress.ip_address(self.client_address[0])
+        except (ValueError, IndexError):
+            return False
+        for network_text in core.load_config()["security"]["trusted_proxies"]:
+            try:
+                if addr in ipaddress.ip_network(network_text, strict=False):
+                    return True
+            except ValueError:
+                pass
+        return False
+
     def session_cookie(self, token, max_age):
-        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        # (1.48.5) Only trust X-Forwarded-Proto from a trusted proxy: anyone
+        # connecting directly could forge it and claim their connection is HTTPS.
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" and self.peer_is_trusted() else ""
         return ("Set-Cookie", f"macenc_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}")
 
     def do_GET(self):

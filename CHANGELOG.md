@@ -2,6 +2,13 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.48.5 – 2026-12-21
+- **Session cookies are only marked Secure when they really came over HTTPS.** The
+  `Secure` flag used to follow any client's `X-Forwarded-Proto` header, including a direct
+  connection. It now counts only when the connection comes from a trusted proxy
+  (Settings → Security, the same rule used for visitor IPs), so Caddy/Cloudflare sessions
+  are unchanged and direct HTTP logins can't claim to be HTTPS.
+
 ## 1.48.4 – 2026-12-21
 - **Self-update unpacks release tarballs safely.** Downloads are now extracted with Python's
   `tarfile` using the `data` filter, which rejects absolute paths, `../` members, device
