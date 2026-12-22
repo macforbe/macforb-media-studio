@@ -61,10 +61,15 @@ class Accounts:
     """One account, created on first visit. Sessions live in memory."""
 
     def __init__(self):
-        self.sessions = {}          # token -> expiry
+        # Sessions live in macenc.db (1.48.8), so a dashboard restart does not
+        # log everyone out. Only failures and the 2FA setup window stay in memory.
         self.failures = {}          # ip -> [times of failed logins]
         self.pending_2fa = {}       # session token -> (secret, expiry) while setting up 2FA
         self.lock = threading.Lock()
+
+    @staticmethod
+    def _token_hash(token):
+        return hashlib.sha256((token or "").encode()).hexdigest()
 
     def exists(self):
         return AUTH_FILE.exists()
@@ -170,24 +175,36 @@ class Accounts:
 
     def new_session(self):
         token = secrets.token_urlsafe(32)
-        with self.lock:
-            self.sessions[token] = time.time() + SESSION_HOURS * 3600
+        with core.db() as con:
+            con.execute("DELETE FROM sessions WHERE expires < ?", (time.time(),))   # tidy up expired ones
+            con.execute("INSERT OR REPLACE INTO sessions(token_hash, expires) VALUES(?, ?)",
+                        (self._token_hash(token), time.time() + SESSION_HOURS * 3600))
         return token
 
     def valid(self, token):
-        with self.lock:
-            expires_at = self.sessions.get(token or "")
-            if expires_at and expires_at > time.time():
-                return True
-            self.sessions.pop(token or "", None)
+        if not token:
             return False
+        try:
+            with core.db() as con:
+                row = con.execute("SELECT expires FROM sessions WHERE token_hash=?",
+                                  (self._token_hash(token),)).fetchone()
+                if row and row[0] > time.time():
+                    return True
+                if row:
+                    con.execute("DELETE FROM sessions WHERE token_hash=?", (self._token_hash(token),))
+        except Exception:
+            pass                     # fail closed: a database problem must not open the dashboard
+        return False
 
     def end(self, token=None, everyone=False):
-        with self.lock:
-            if everyone:
-                self.sessions.clear()
-            else:
-                self.sessions.pop(token or "", None)
+        try:
+            with core.db() as con:
+                if everyone:
+                    con.execute("DELETE FROM sessions")
+                else:
+                    con.execute("DELETE FROM sessions WHERE token_hash=?", (self._token_hash(token),))
+        except Exception:
+            pass                     # logout still clears the cookie; the row expires on its own
 
 
 ACCOUNTS = Accounts()

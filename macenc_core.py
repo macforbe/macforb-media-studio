@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.48.7"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.48.8"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -669,6 +669,8 @@ def db(busy_timeout=30):
             path TEXT PRIMARY KEY, method TEXT, score REAL, low INTEGER, kept TEXT, checked REAL);
         CREATE TABLE IF NOT EXISTS plex_analyze (   -- files waiting for Plex to finish its rescan before analysing
             path TEXT PRIMARY KEY, due REAL, tries INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS sessions (        -- dashboard logins (1.48.8): only the token's hash, never the token
+            token_hash TEXT PRIMARY KEY, expires REAL NOT NULL);
     """)
     return con
 

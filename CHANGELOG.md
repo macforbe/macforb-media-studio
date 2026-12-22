@@ -2,6 +2,11 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.48.8 – 2026-12-21
+- **Logins survive a dashboard restart.** Sessions now live in `macenc.db` (only a hash of
+  each token, with its expiry) instead of memory. Restarting or updating macenc no longer
+  logs you out everywhere.
+
 ## 1.48.7 – 2026-12-21
 - **Password hashes are stronger, with no reset needed.** New hashes use scrypt at
   2¹⁷ (was 2¹⁴). Existing accounts verify at their old cost and are silently rehashed
