@@ -39,7 +39,15 @@ DONE=$DATA/done.tsv                  # path, old size, new size
 SKIP=$DATA/skipped.tsv               # path, reason
 mkdir -p "$TMP" "$WSTATE" "$CLAIMS" "$QDIR"; touch "$DONE" "$SKIP"
 
-log() { echo "$(date '+%F %T') [$WORKER] $*" | tee -a "$LOG"; }
+# Rotate encode.log at 20 MB (one old copy, encode.log.1), like the security logs.
+# Two workers may both see the limit at once; mv is harmless either way — the next
+# tee simply starts a fresh log. (1.48.6)
+log() {
+  if [ -f "$LOG" ] && [ "$(stat -c%s -- "$LOG" 2>/dev/null || echo 0)" -ge 20971520 ]; then
+    mv -f -- "$LOG" "$LOG.1" 2>/dev/null || true
+  fi
+  echo "$(date '+%F %T') [$WORKER] $*" | tee -a "$LOG"
+}
 probe() { ffprobe -v error -select_streams v:0 -show_entries "$1" -of default=nw=1:nk=1 "$2" </dev/null | head -1; }
 # Length of the main video track in seconds (not the whole file: a subtitle track that runs past
 # the end would make a good encode look too short). Falls back to the whole file's length.

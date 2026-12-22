@@ -2,6 +2,10 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.48.6 – 2026-12-21
+- **`encode.log` rotates.** It now moves to `encode.log.1` at 20 MB (one old copy kept),
+  the same convention as the security logs. It used to grow without limit.
+
 ## 1.48.5 – 2026-12-21
 - **Session cookies are only marked Secure when they really came over HTTPS.** The
   `Secure` flag used to follow any client's `X-Forwarded-Proto` header, including a direct
