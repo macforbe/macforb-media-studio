@@ -66,3 +66,11 @@
 !/web/features/*.css
 !/macenc_doctor.py
 !/macenc_move_data.py
+!/tests/
+tests/*
+!/tests/test_macenc.py
+!/.github/
+.github/*
+!/.github/workflows/
+.github/workflows/*
+!/.github/workflows/ci.yml

@@ -2,6 +2,13 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.53.0 – 2026-12-21
+- **Tests and CI.** A stdlib `unittest` suite (`tests/test_macenc.py`, 13 tests) covers the
+  risky logic: music downmix, quarantine and `pick()`, backup verify, the Secure-cookie
+  proxy rule, scrypt upgrade, SSH-key location, temp-guard thresholds and the audit log.
+  GitHub Actions runs `py_compile`, `bash -n` and the tests on every push and pull request.
+  No new dependencies.
+
 ## 1.52.0 – 2026-12-21
 - **Audit log.** A new tab records dashboard actions — settings saved (sections only), workers
   started/stopped, password and 2FA changes, machines, quarantine retries, backup restores and
