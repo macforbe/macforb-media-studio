@@ -2,6 +2,15 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.49.0 – 2026-12-21
+- **Failure quarantine with optional re-download.** A file that keeps failing ffmpeg is now
+  retried up to 3 times (Settings → Encoding → Quarantine), then quarantined: workers leave it
+  alone until it changes on disk, and the new **Quarantine** tab lists it with the reason and a
+  Retry button. With the new switch on, quarantine also deletes the bad file through Radarr
+  (whole movie) or Sonarr (that one episode file), re-monitors it and starts a search, so a
+  fresh download replaces it. The switch is **off by default** — quarantined files are kept
+  until you turn it on. Music/Lidarr files are quarantined only (no clean per-file delete).
+
 ## 1.48.8 – 2026-12-21
 - **Logins survive a dashboard restart.** Sessions now live in `macenc.db` (only a hash of
   each token, with its expiry) instead of memory. Restarting or updating macenc no longer

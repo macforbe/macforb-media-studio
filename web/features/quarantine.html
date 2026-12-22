@@ -1,0 +1,11 @@
+  <main id="quarantineTab" class="hidden">
+    <section class="card">
+      <h2>Quarantine</h2>
+      <p class="muted" id="quarantineHelp">Files that keep failing to encode are retried, then set aside here
+        instead of failing forever. They are left alone until the file changes on disk or you retry them.
+        With delete-and-redownload on (Settings → Encoding → Quarantine), quarantined movies and episodes
+        are deleted and Radarr/Sonarr are asked to download them again. Music files are never deleted.</p>
+      <p id="quarantineSum" class="muted"></p>
+    </section>
+    <div id="quarantineList"></div>
+  </main>

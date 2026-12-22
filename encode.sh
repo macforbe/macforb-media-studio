@@ -281,6 +281,20 @@ next_item() {  # only one worker at a time takes from the queue/backlog
 skip_file() { printf '%s\t%s\n' "$SRC" "$1" >> "$SKIP"; }
 # Connection trouble is not the file's fault: put it in the queue so a GPU picks it up again.
 retry_later() { printf '%s\n' "$SRC" > "$QDIR/retry-$(date +%s%N)"; }
+# A file's own failure (not a GPU fault): record it. Retry a few times, then
+# quarantine it — and, if switched on, ask Radarr/Sonarr to download it again (1.49.0).
+note_failure() {
+  local verdict
+  verdict=$(python3 -I "$HERE/macenc_core.py" record-failure "$SRC" "$1" </dev/null 2>>"$LOG") || verdict=skip
+  case "$verdict" in
+    retry)      log "FAIL $1 – will retry (attempt recorded)"; retry_later ;;
+    quarantine) log "Quarantined after repeated failures ($1)"
+                python3 -I "$HERE/macenc_core.py" quarantine-arr "$SRC" </dev/null 2>>"$LOG" || true
+                skip_file "quarantined ($1)" ;;
+    *)          skip_file "$1" ;;
+  esac
+}
+
 # Is the GPU itself working? (1.26.0) After ffmpeg fails, a 3-frame test encode tells a bad file apart from a
 # GPU or driver fault (like "cuInit failed: CUDA_ERROR_UNKNOWN" after the driver crashed). A GPU fault must
 # never mark files as failed: on 2026-12-13 one did that to 54 files in a minute.
@@ -479,8 +493,7 @@ while true; do
       [ "$STOPREQ" = 1 ] && cleanup_exit "Stopped while waiting for the GPU."
       continue
     fi
-    log "FAIL ffmpeg rc=$rc"
-    skip_file "ffmpeg failed"; continue
+    note_failure "ffmpeg failed (rc=$rc)"; continue
   fi
   GPU_FAULTS=0
 
@@ -498,7 +511,7 @@ while true; do
   rm -f "$WSTATE/phase"
 
   if [ ! -s "$OUT" ]; then
-    log "FAIL empty output"; rm -f "$OUT"; skip_file "ffmpeg failed"; continue
+    rm -f "$OUT"; note_failure "ffmpeg failed (empty output)"; continue
   fi
   OLD=$(stat -c%s "$SRC"); NEW=$(stat -c%s "$OUT")
   if [ "$MUSIC" = 1 ]; then

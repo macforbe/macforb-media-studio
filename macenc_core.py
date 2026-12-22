@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.48.8"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.49.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -671,6 +671,10 @@ def db(busy_timeout=30):
             path TEXT PRIMARY KEY, due REAL, tries INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS sessions (        -- dashboard logins (1.48.8): only the token's hash, never the token
             token_hash TEXT PRIMARY KEY, expires REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS attempts (        -- encode failures (1.49.0): retry a few times, then quarantine
+            path TEXT PRIMARY KEY, reason TEXT, attempts INTEGER DEFAULT 1,
+            first_seen REAL, last_seen REAL, size INTEGER, mtime REAL,
+            state TEXT DEFAULT 'retrying', arr_action TEXT DEFAULT '');
     """)
     return con
 
@@ -902,10 +906,19 @@ def pick(worker, list_file=None, audio_ok=False):
     con = db(busy_timeout=60)
     try:
         import_inbox(con)
+        quarantined = {row[0]: (row[1], row[2]) for row in
+                       con.execute("SELECT path, size, mtime FROM attempts WHERE state='quarantined'").fetchall()}
         now = time.time()
         for queue_id, path, added in con.execute("SELECT id, path, added FROM queue ORDER BY priority DESC, added, id").fetchall():
             if path in claimed:
                 continue
+            if path in quarantined:
+                try:
+                    if _same_file(path, quarantined[path]):
+                        continue                              # still the file that kept failing
+                except OSError:
+                    pass
+                con.execute("DELETE FROM attempts WHERE path=?", (path,))   # changed on disk: judge it afresh
             try:
                 if now - os.stat(path).st_mtime < SETTLE_SECONDS:
                     continue                          # still being written/imported: leave it for later
@@ -940,6 +953,10 @@ def pick(worker, list_file=None, audio_ok=False):
         for item in items:
             if item["path"] in queued or not os.path.isfile(item["path"]):
                 continue
+            if item["path"] in quarantined:
+                if _same_file(item["path"], quarantined[item["path"]]):
+                    continue
+                con.execute("DELETE FROM attempts WHERE path=?", (item["path"],))   # changed on disk
             if MUSIC_EXT.search(item["path"]) and not music_ok:
                 continue                                    # music is for a local worker (see music_ok above)
             if cpu_worker and not MUSIC_EXT.search(item["path"]):
@@ -960,6 +977,137 @@ def pick(worker, list_file=None, audio_ok=False):
         con.commit()
         con.close()                        # closes on every path, including the returns above
     return ""
+
+
+# ---------------------------------------------------------- quarantine (1.49.0) ---
+# A file that keeps failing ffmpeg is retried a few times, then quarantined: pick()
+# leaves it alone until it changes on disk or a person retries it from the
+# Quarantine tab. With Settings -> Encoding -> Quarantine -> "delete and ask for a new
+# download" on, quarantine-arr also deletes it through Radarr/Sonarr and asks them
+# to monitor and search again, so a bad copy can be replaced by a fresh download.
+def _same_file(path, fingerprint):
+    """True when the file on disk is the one recorded (same size, same mtime)."""
+    info = os.stat(path)
+    return info.st_size == fingerprint[0] and abs(info.st_mtime - (fingerprint[1] or 0)) <= 1.0
+
+
+def quarantine_max_attempts(cfg=None):
+    try:
+        return max(1, min(10, int((cfg or load_config()).get("quarantine", {}).get("max_attempts", 3))))
+    except (TypeError, ValueError):
+        return 3
+
+
+def record_failure(path, reason, cfg=None):
+    """Record one ffmpeg failure for path; return "retry" or "quarantine"."""
+    cfg = cfg or load_config()
+    limit = quarantine_max_attempts(cfg)
+    try:
+        info = os.stat(path)
+        size, mtime = info.st_size, info.st_mtime
+    except OSError:
+        size, mtime = 0, 0
+    now = time.time()
+    with db() as con:
+        row = con.execute("SELECT attempts, first_seen FROM attempts WHERE path=?", (path,)).fetchone()
+        count = (row[0] if row else 0) + 1
+        first_seen = row[1] if row else now
+        state = "quarantined" if count >= limit else "retrying"
+        con.execute("""INSERT INTO attempts(path, reason, attempts, first_seen, last_seen, size, mtime, state)
+                       VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(path) DO UPDATE SET reason=excluded.reason, attempts=excluded.attempts,
+                         last_seen=excluded.last_seen, size=excluded.size, mtime=excluded.mtime, state=excluded.state""",
+                    (path, reason, count, first_seen, now, size, mtime, state))
+    return state
+
+
+def quarantined_list():
+    """[{path, reason, attempts, first_seen, last_seen, size, mtime, state, arr_action}] newest first."""
+    with db() as con:
+        rows = con.execute("SELECT path, reason, attempts, first_seen, last_seen, size, mtime, state, arr_action "
+                           "FROM attempts ORDER BY last_seen DESC").fetchall()
+    return [{"path": r[0], "reason": r[1], "attempts": r[2], "first_seen": r[3], "last_seen": r[4],
+             "size": r[5], "mtime": r[6], "state": r[7], "arr_action": r[8] or "",
+             "exists": os.path.isfile(r[0])} for r in rows]
+
+
+def clear_quarantine(path):
+    with db() as con:
+        con.execute("DELETE FROM attempts WHERE path=?", (path,))
+
+
+def requeue_quarantined(path):
+    """A person asked for a retry: forget the failures and queue the file again."""
+    with db() as con:
+        con.execute("DELETE FROM attempts WHERE path=?", (path,))
+        if not os.path.isfile(path) or not in_watch_folders(path):
+            raise ValueError("That file is no longer in a watch folder.")
+        add_to_queue(con, path, "quarantine-retry")
+
+
+
+def _arr_put(url, key, path, body):
+    import urllib.request
+    request = urllib.request.Request(url.rstrip("/") + path, method="PUT",
+                                     data=json.dumps(body).encode(),
+                                     headers={"X-Api-Key": key, "Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        response.read()
+
+
+def _arr_delete(url, key, path, query):
+    import urllib.parse, urllib.request
+    request = urllib.request.Request(url.rstrip("/") + path + "?" + urllib.parse.urlencode(query),
+                                     method="DELETE", headers={"X-Api-Key": key})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        response.read()
+
+
+def quarantine_arr_action(path, cfg=None):
+    """After quarantine: optionally delete the file and ask Radarr/Sonarr for a new
+    download. Never raises, and never touches a file that changed since quarantine.
+    Music/Lidarr files are quarantined only — there is no clean per-file delete."""
+    cfg = cfg or load_config()
+
+    def remember(action):
+        with db() as con:
+            con.execute("UPDATE attempts SET arr_action=? WHERE path=?", (action, path))
+        return action
+
+    if not (cfg.get("quarantine", {}) or {}).get("delete_and_redownload"):
+        return remember("kept: delete-and-redownload is off")
+    with db() as con:
+        row = con.execute("SELECT size, mtime FROM attempts WHERE path=? AND state='quarantined'", (path,)).fetchone()
+    if not row or not os.path.isfile(path) or not _same_file(path, row):
+        return remember("left alone: the file changed since quarantine")
+    try:
+        import arr_extras, arr_notify
+        app, item = arr_extras.find_item(path)
+        if not app:
+            return remember("kept: no Radarr/Sonarr item owns this file")
+        url, key = arr_notify.api_key(cfg, app), cfg["arr"][app]["url"]
+        if not url or not key:
+            return remember(f"kept: {app} isn't set up")
+        if app == "radarr":
+            # Whole movie (one file unit): delete through Radarr, do NOT block
+            # re-adding it, then monitor and search for a fresh copy.
+            _arr_delete(url, key, f"/api/v3/movie/{item['id']}",
+                        {"deleteFiles": "true", "addImportExclusion": "false"})
+            _arr_put(url, key, "/api/v3/movie/editor", {"movieIds": [item["id"]], "monitored": True})
+            arr_notify.call(url, key, "command", {"name": "MoviesSearch", "movieIds": [item["id"]]})
+        else:  # sonarr: delete only this episode file (never the whole series), then search again
+            if path in claimed_paths() or not in_watch_folders(path):
+                return remember("left alone: file is being encoded or outside watch folders")
+            os.remove(path)
+            _arr_put(url, key, "/api/v3/series/editor", {"seriesIds": [item["id"]], "monitored": True})
+            arr_notify.call(url, key, "command", {"name": "SeriesSearch", "seriesId": item["id"]})
+        with db() as con:
+            con.execute("DELETE FROM queue WHERE path=?", (path,))
+            con.execute("DELETE FROM files WHERE path=?", (path,))
+        log_line(f"Quarantined {path}: deleted and asked {app} to download it again")
+        return remember(f"{app}: deleted, monitored and search requested")
+    except Exception as error:
+        return remember(f"arr failed, file kept: {str(error)[:160]}")
 
 
 def waiting_for_season(path, added, cfg):
@@ -1654,6 +1802,10 @@ def main(argv):
         print(f"{length:.3f}" if length else "")
     elif cmd == "checked-small":      # checked-small FILE: encode.sh found it not worth encoding
         remember_checked_small(argv[2])
+    elif cmd == "record-failure":     # record-failure FILE REASON -> "retry" or "quarantine" (encode.sh 1.49.0+)
+        print(record_failure(argv[2], " ".join(argv[3:])))
+    elif cmd == "quarantine-arr":     # quarantine-arr FILE -> delete + ask Radarr/Sonarr again, if switched on (1.49.0+)
+        print(quarantine_arr_action(argv[2]))
     elif cmd == "setting":            # setting SECTION.NAME [FILE] -> one value from the settings (encode.sh)
         value = config_for(argv[3]) if len(argv) > 3 else load_config()
         for part in argv[2].split("."):
