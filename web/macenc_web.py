@@ -567,10 +567,12 @@ class Encoder:
                 "pause": ["pause", worker], "resume": ["resume", worker]}
         self.invalidate()
         if action == "cancel-stop-after":
+            core.audit("worker cancel-stop-after", worker)
             (STATE / worker / "stop-after").unlink(missing_ok=True)
             return f"[{worker}] will keep going after the current file."
         if action not in args:
             raise ValueError("Unknown action.")
+        core.audit(f"worker {action}", worker)
         return self.run_mediaenc(*args[action])
 
     def start_full_rescan(self):
@@ -1186,6 +1188,7 @@ def update_settings(new):
                 except (TypeError, ValueError):
                     raise ValueError("Extra watts must be a whole number.")
     core.save_config(cfg)
+    core.audit("settings saved", ", ".join(sorted(new.keys())))   # section names only, never values
     if reprice:
         threading.Thread(target=power.reprice, daemon=True).start()
     ENCODER.backlog_cache["at"] = 0
@@ -1261,6 +1264,7 @@ def save_machine(data):
     cfg["machines"] = all_machines
     cfg.setdefault("workers", core.workers(cfg))
     core.save_config(cfg)
+    core.audit("machine saved", machine_id)
     return machine_id
 
 
@@ -1274,6 +1278,7 @@ def remove_machine(mid):
     all_machines.pop(mid)
     cfg["machines"] = all_machines
     core.save_config(cfg)
+    core.audit("machine removed", mid)
     return "Machine removed."
 
 
@@ -1803,6 +1808,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if password_problem(new):
                     return self.send(400, {"error": password_problem(new)})
                 ACCOUNTS.save(ACCOUNTS.username(), new)
+                core.audit("password changed", ACCOUNTS.username())
                 ACCOUNTS.end(everyone=True)          # log out every other browser
                 return self.send(200, {"message": "Password changed. Other browsers were logged out."},
                                  headers=[self.session_cookie(ACCOUNTS.new_session(), SESSION_HOURS * 3600)])
@@ -1826,6 +1832,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 codes, hashes = security.recovery_codes()
                 ACCOUNTS.set_twofa(secret, hashes, step)
                 ACCOUNTS.pending_2fa.pop(self.token(), None)
+                core.audit("2fa enabled", ACCOUNTS.username())
                 security.auth_log("2fa-enabled", ip, ACCOUNTS.username())
                 return self.send(200, {"message": "Two-factor login is on.", "recovery": codes})
             if path == "/api/2fa/disable":
@@ -1836,6 +1843,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     ACCOUNTS.failed(ip)
                     return self.send(400, {"error": "Wrong code."})
                 ACCOUNTS.clear_twofa()
+                core.audit("2fa disabled", ACCOUNTS.username())
                 security.auth_log("2fa-disabled", ip, ACCOUNTS.username())
                 return self.send(200, {"message": "Two-factor login is off."})
             if path == "/api/security/crowdsec-test":

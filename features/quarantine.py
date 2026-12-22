@@ -26,6 +26,7 @@ def retry_quarantined(body):
         core.requeue_quarantined(path)
     except ValueError as error:
         raise ValueError(str(error))
+    core.audit("quarantine retry", path)
     return {"message": f"Queued again: {path.rsplit('/', 1)[-1]}"}
 
 

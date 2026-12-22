@@ -2,6 +2,11 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.52.0 – 2026-12-21
+- **Audit log.** A new tab records dashboard actions — settings saved (sections only), workers
+  started/stopped, password and 2FA changes, machines, quarantine retries, backup restores and
+  updates — in `macenc.db`. Names and ids only; never secrets.
+
 ## 1.51.0 – 2026-12-21
 - **Disk-aware pause.** Workers now check the temp folder before starting a new encode and
   idle instead when free space drops below 20 GB (Settings → GPUs & machines → Temp space),

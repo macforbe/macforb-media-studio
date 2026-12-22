@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.51.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.52.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -675,8 +675,28 @@ def db(busy_timeout=30):
             path TEXT PRIMARY KEY, reason TEXT, attempts INTEGER DEFAULT 1,
             first_seen REAL, last_seen REAL, size INTEGER, mtime REAL,
             state TEXT DEFAULT 'retrying', arr_action TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS audit (           -- who changed what in the dashboard (1.52.0): names only, never secrets
+            id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, event TEXT NOT NULL, detail TEXT DEFAULT '');
     """)
     return con
+
+
+def audit(event, detail=""):
+    """Record a dashboard action (settings, worker control, account, restore, update).
+    Names and ids only — never passwords, keys or tokens. Never raises: an audit
+    failure must not break the action itself."""
+    try:
+        with db() as con:
+            con.execute("INSERT INTO audit(at, event, detail) VALUES(?, ?, ?)", (time.time(), str(event)[:80], str(detail)[:300]))
+    except Exception:
+        pass
+
+
+def audit_list(limit=100):
+    """[{at, event, detail}] newest first, for the Audit log tab."""
+    with db() as con:
+        return [{"at": r[0], "event": r[1], "detail": r[2]}
+                for r in con.execute("SELECT at, event, detail FROM audit ORDER BY id DESC LIMIT ?", (int(limit),))]
 
 
 def meta_get(con, key, default=None):

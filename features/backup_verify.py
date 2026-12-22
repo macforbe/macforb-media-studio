@@ -35,6 +35,7 @@ def restore_backup(body):
     if (body or {}).get("confirm") != "RESTORE":
         raise ValueError("Type RESTORE to confirm: this replaces your current settings and database.")
     message = backup.restore_backup(body.get("name") or "")
+    core.audit("backup restored", body.get("name") or "")
     try:
         if subprocess.run(["systemctl", "--user", "is-active", "macenc-web.service"],
                           capture_output=True, text=True, timeout=10).stdout.strip() == "active":

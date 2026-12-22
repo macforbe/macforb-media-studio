@@ -378,6 +378,7 @@ def update_to(version=None, force=False):
     # Written BEFORE the restart, so a version that cannot come up is put back by the next start
     # (see check_survived). A clone is put back with git, which is exact.
     remember_pending(now, before, [], "", how="git")
+    core.audit("updated", f"{before} -> {now} (git)")
     core.log_line(f"Update: macenc moved to version {now} (from the {wanted} release) by the About page")
     restart_soon(f"Updating to version {now}…")
     return {"message": f"Updating to version {now}. The dashboard restarts in a moment; your data, "
@@ -649,6 +650,7 @@ def update_from_tarball(version=None, force=False, where=None):
     # Written BEFORE the restart: if this version cannot come up, the next start reads it and puts the
     # old files back (see check_survived). Without it a bad update would leave macenc broken.
     remember_pending(version, before, moved, kept_from)
+    core.audit("updated", f"{before} -> {version} (tarball)")
     core.log_line(f"Update: macenc moved to version {version} from its release tarball "
                   f"({len(moved)} files replaced; the old ones are kept in {kept_from})")
     restart_soon(f"Updating to version {version}…", delay=4)
