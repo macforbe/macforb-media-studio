@@ -2,6 +2,14 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.54.1 – 2026-12-22
+- Fix: the dashboard's "Watch folder missing or empty (drive not mounted?)" warning
+  flagged healthy folders. `full_rescan()` only walks video files, so music folders
+  could never match its `found` list, and an empty overflow root folder
+  (`/mnt/media2/radarr`) looked like an unmounted drive. A folder is now flagged
+  only when it is missing, or empty on the root filesystem (its mountpoint with no
+  drive behind it). Empty folders on mounted drives are fine.
+
 ## 1.54.0 – 2026-12-21
 - **CSP hardening.** The dashboard's inline script and styles are now external files
   (`web/app-head.js`, `web/app.js`, `web/app.css`, served pre-login like the brand

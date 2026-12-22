@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 os.environ["MACENC_DATA"] = tempfile.mkdtemp(prefix="macenc-tests-")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -225,6 +226,38 @@ class TestCSPHardening(unittest.TestCase):
         # legal-page.js is covered by the web/features/*.js globs in both files
         self.assertIn("!/web/features/*.js", self.read(".gitignore"))
         self.assertIn("web/features/*.js", self.read("make-release.sh"))
+
+
+class TestOfflineFolders(MacencTest):
+    """1.54.1: an empty folder on a mounted drive (or a music folder the video-only
+    rescan never sees) is not an unmounted drive."""
+
+    def offline_for(self, folder, mounted):
+        with core.db() as con:
+            con.execute("DELETE FROM files")   # nothing known, so cleanup stops at the flag check
+            con.commit()
+            cfg = {"watch_folders": {"movies": [folder], "tv": [], "music": []},
+                   "scan": {"cleanup_limit": 20}}
+            summary = {}
+            with unittest.mock.patch.object(core, "_on_separate_mount", return_value=mounted):
+                core.cleanup_missing(con, cfg, set(), {}, {}, summary)
+            return summary["offline_folders"]
+
+    def test_empty_folder_on_a_mount_is_not_offline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(self.offline_for(folder, mounted=True), [])
+
+    def test_empty_folder_on_root_filesystem_is_offline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(self.offline_for(folder, mounted=False), [folder])
+
+    def test_missing_folder_is_offline(self):
+        missing = str(pathlib.Path(tempfile.gettempdir()) / "macenc-no-such-folder")
+        self.assertEqual(self.offline_for(missing, mounted=True), [missing])
+
+    def test_separate_mount_helper(self):
+        self.assertTrue(core._on_separate_mount("/dev/shm"))        # tmpfs mount
+        self.assertFalse(core._on_separate_mount("/definitely-not-here"))
 
 
 if __name__ == "__main__":

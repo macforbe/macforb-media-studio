@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.54.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.54.1"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -1342,6 +1342,25 @@ def seed_file_cache(con):
     con.commit()
 
 
+def _on_separate_mount(folder):
+    """True when folder lives on a mounted filesystem (its drive is mounted), not the root one.
+    Walks up from the folder: the first ancestor on a different device is a mount boundary."""
+    try:
+        device = os.stat(folder).st_dev
+    except OSError:
+        return False
+    parent = os.path.dirname(os.path.normpath(folder))
+    while True:
+        try:
+            if os.stat(parent).st_dev != device:
+                return True
+        except OSError:
+            return False
+        if parent == "/":
+            return False
+        parent = os.path.dirname(parent)
+
+
 def cleanup_missing(con, cfg, found, cands, done, summary):
     """Files macenc knew about that are gone from disk (deleted by hand, or replaced under a new name):
     remove them from the queue and scan records, ask Radarr/Sonarr and Plex to rescan their folders.
@@ -1349,8 +1368,17 @@ def cleanup_missing(con, cfg, found, cands, done, summary):
     # Music folders too: their files are in the queue and the files table, so a music file deleted
     # from disk would stay in the queue for ever and be offered to a worker that finds no file there.
     folders = watch_folders(cfg, ("movies", "tv", "music"))
-    # a watch folder that is missing or empty is probably an unmounted drive: never treat its files as deleted
-    offline = [f for f in folders if not os.path.isdir(f) or not any(path.startswith(f + "/") for path in found)]
+    # A folder that is missing, or empty on the root filesystem (its mountpoint is just an empty
+    # directory there), is an unmounted drive: never treat its files as deleted. An empty folder
+    # on a mounted drive (e.g. an overflow root folder with nothing in it yet) is fine, and
+    # `found` only ever holds video files, so music folders must not be judged by it (1.54.1).
+    def is_offline(folder):
+        try:
+            entries = os.listdir(folder)
+        except OSError:
+            return True
+        return not entries and not _on_separate_mount(folder)
+    offline = [f for f in folders if is_offline(f)]
     summary["offline_folders"] = offline
 
     def watched(path):
