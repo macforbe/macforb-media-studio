@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.48.3 – 2026-12-21
+- **Remote-machine SSH keys are locked to where SSH keys belong.** A machine's key must now be
+  a file in macenc's `keys/` folder or in `~/.ssh`, and owner-only (mode 600). It used to accept
+  any existing file on the PC. Your current machines keep working; a key anywhere else is
+  refused with a plain-English reason when the machine is saved.
+
 ## 1.48.2 – 2026-12-21
 - **`mediaenc doctor` tells the truth about CPU workers and music queues.** A stopped CPU worker
   used to be reported as a “GPU fault” with “reboot or check nvidia-smi”, and the queue was one

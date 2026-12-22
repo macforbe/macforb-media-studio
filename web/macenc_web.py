@@ -1198,8 +1198,16 @@ def machine_from(data, existing=None):
         raise ValueError("User: the Linux user name on that machine, e.g. macenc")
     if not re.match(r"^/[\w./-]+$", machine["tmp"]) or machine["tmp"] in ("/", "/tmp", "/home"):
         raise ValueError("Scratch folder: a full path on that machine with room for one movie, e.g. /mnt/fast/macenc")
-    if not os.path.isfile(machine["key"]):
-        raise ValueError(f"SSH key not found here: {machine['key']}. Use 'Create macenc's SSH key' first.")
+    # (1.48.3) An SSH key must live where SSH keys live and be owner-only: macenc's
+    # own keys folder or ~/.ssh. Any other file (or a symlink out of those folders)
+    # could make macenc log in with a key that was never meant for machines.
+    key_path = Path(machine["key"]).expanduser()
+    key_folders = (core.DATA / "keys", Path.home() / ".ssh")
+    if not key_path.is_file() or not any(key_path.resolve().is_relative_to(folder.resolve()) for folder in key_folders):
+        raise ValueError("SSH key must be a file in macenc's keys folder or in ~/.ssh. Use 'Create macenc's SSH key' first.")
+    if os.stat(key_path).st_mode & 0o077:
+        raise ValueError("SSH key must be owner-only (mode 600): run chmod 600 on the key file.")
+    machine["key"] = str(key_path)
     return machine
 
 
