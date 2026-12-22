@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.50.1"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.51.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -1817,6 +1817,20 @@ def main(argv):
         print(shell_workers())
     elif cmd == "folders":
         print("\n".join(watch_folders(cfg := load_config(), ("movies", "tv", "music"))))
+    elif cmd == "temp-min-free":       # temp-min-free -> "PAUSE_GB RESUME_GB", or nothing when off (encode.sh 1.51.0+)
+        cfg = load_config()
+        import macenc_features
+        macenc_features.all_features()                          # the temp-guard defaults live in features/temp_guard.py
+        section = cfg.get("temp_guard", {}) or {}
+        if not section.get("enabled", True):
+            print()
+            return
+        try:
+            pause_at = int(section.get("min_free_gb", 20))
+            resume_at = pause_at + int(section.get("resume_margin_gb", 10))
+        except (TypeError, ValueError):
+            pause_at, resume_at = 20, 30
+        print(f"{pause_at} {resume_at}")
     else:
         print(__doc__)
         return 1

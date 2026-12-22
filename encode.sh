@@ -305,13 +305,25 @@ gpu_selftest() {
   else timeout 60 bash -c "$test" </dev/null >/dev/null 2>&1; fi
 }
 
-IDLE_LOGGED=0
+IDLE_LOGGED=0; TEMP_HELD=0
 while true; do
   release_claim
   [ "$n" -ge "$MAX" ] && break
   [ "$STOPREQ" = 1 ] && cleanup_exit "Will continue from the next file on start."
   if [ -f "$WSTATE/stop-after" ]; then rm -f "$WSTATE/stop-after"; cleanup_exit "Finished current file as requested."; fi
   wait_online || continue
+  # (1.51.0) Disk-aware pause: never start an encode the temp folder can't hold.
+  # Idle-wait instead, then resume only above the higher resume level (no flapping).
+  read -r TEMP_PAUSE TEMP_RESUME < <(python3 -I "$HERE/macenc_core.py" temp-min-free </dev/null 2>>"$LOG")
+  if [ -n "${TEMP_PAUSE:-}" ] && [ -n "${TEMP_RESUME:-}" ]; then
+    TEMP_FREE=$(df -Pk -- "$TMP" 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}')
+    TEMP_LIMIT=$TEMP_PAUSE; [ "$TEMP_HELD" = 1 ] && TEMP_LIMIT=$TEMP_RESUME
+    if [ -n "${TEMP_FREE:-}" ] && [ "$TEMP_FREE" -lt "$TEMP_LIMIT" ]; then
+      [ "$TEMP_HELD" = 0 ] && log "Low temp space: ${TEMP_FREE} GB free in $TMP (pausing below ${TEMP_PAUSE} GB, resumes at ${TEMP_RESUME} GB)"
+      TEMP_HELD=1; touch "$WSTATE/idle"; nap 30; continue
+    fi
+    TEMP_HELD=0
+  fi
   if ! next_item; then
     # Backlog finished: stay running and wait for new downloads to be queued.
     [ "${ONESHOT:-0}" = 1 ] && break
