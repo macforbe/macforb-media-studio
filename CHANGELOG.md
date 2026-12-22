@@ -2,6 +2,11 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.48.7 – 2026-12-21
+- **Password hashes are stronger, with no reset needed.** New hashes use scrypt at
+  2¹⁷ (was 2¹⁴). Existing accounts verify at their old cost and are silently rehashed
+  at the new cost on their next successful login or password change.
+
 ## 1.48.6 – 2026-12-21
 - **`encode.log` rotates.** It now moves to `encode.log.1` at 20 MB (one old copy kept),
   the same convention as the security logs. It used to grow without limit.

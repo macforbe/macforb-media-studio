@@ -48,6 +48,7 @@ STATE = core.STATE                      # in the data folder (core.DATA)
 AUTH_FILE = core.AUTH_FILE              # data folder: web/auth.json
 MEDIAENC = str(APP / "mediaenc")
 SESSION_HOURS = 24 * 7
+SCRYPT_N = 2 ** 17                     # password hashing cost for new hashes (1.48.7; was 2 ** 14)
 def worker_map():
     """Worker id -> (systemd unit, label), from config.json (Settings → Machines & GPUs)."""
     cfg = core.load_config()
@@ -72,8 +73,11 @@ class Accounts:
         return json.loads(AUTH_FILE.read_text())["username"] if self.exists() else ""
 
     @staticmethod
-    def _hash(password, salt):
-        return hashlib.scrypt(password.encode(), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
+    def _hash(password, salt, n=SCRYPT_N):
+        # maxmem must be given: scrypt at 2 ** 17 needs 128 * n * r * p bytes
+        # (33 MB), over OpenSSL's 32 MB default, which raises "memory limit exceeded".
+        return hashlib.scrypt(password.encode(), salt=salt, n=n, r=8, p=1, dklen=32,
+                              maxmem=128 * n * 8 * 2)
 
     def data(self):
         return json.loads(AUTH_FILE.read_text()) if self.exists() else {}
@@ -82,7 +86,8 @@ class Accounts:
         salt = secrets.token_bytes(16)
         data = self.data()          # keeps two-factor settings when the password changes
         data.update({"username": username, "salt": base64.b64encode(salt).decode(),
-                     "hash": base64.b64encode(self._hash(password, salt)).decode()})
+                     "hash": base64.b64encode(self._hash(password, salt)).decode(),
+                     "scrypt_n": SCRYPT_N})
         self._write(data)
 
     def _write(self, data):
@@ -96,9 +101,21 @@ class Accounts:
 
     def check(self, username, password):
         data = json.loads(AUTH_FILE.read_text())
-        good = self._hash(password, base64.b64decode(data["salt"]))
-        return (hmac.compare_digest(username, data["username"])
-                and hmac.compare_digest(good, base64.b64decode(data["hash"])))
+        # Old accounts have no "scrypt_n": they were hashed at the 1.48.6 cost (2 ** 14).
+        # Verify at the stored cost, then rehash at today's cost on a successful login,
+        # so existing passwords keep working and get stronger by themselves. (1.48.7)
+        n = int(data.get("scrypt_n") or 2 ** 14)
+        good = self._hash(password, base64.b64decode(data["salt"]), n)
+        if not (hmac.compare_digest(username, data["username"])
+                and hmac.compare_digest(good, base64.b64decode(data["hash"]))):
+            return False
+        if n < SCRYPT_N:
+            salt = secrets.token_bytes(16)
+            data.update({"salt": base64.b64encode(salt).decode(),
+                         "hash": base64.b64encode(self._hash(password, salt)).decode(),
+                         "scrypt_n": SCRYPT_N})
+            self._write(data)
+        return True
 
     def _recent(self, ip, seconds):
         now = time.time()
