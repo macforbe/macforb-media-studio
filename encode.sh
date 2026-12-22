@@ -378,7 +378,15 @@ while true; do
   # The audio options (encoder, bitrate or FLAC level, sample rate, channels) come from
   # Settings → Encoding → Music via music-args (1.45.0), one per line.
   if [ "$MUSIC" = 1 ]; then
-    mapfile -t MARGS < <(python3 -I "$HERE/macenc_core.py" music-args </dev/null)
+    # (1.48.1) Tell music-args how many channels the source has, so a 5.1(side) file is
+    # downmixed to stereo for Opus/MP3 instead of failing. Empty/unreadable -> no hint.
+    SRC_CH=$(ffprobe -v error -select_streams a:0 -show_entries stream=channels -of default=nw=1:nk=1 "$FF_IN" </dev/null | head -1)
+    [[ "$SRC_CH" =~ ^[0-9]+$ ]] || SRC_CH=""
+    if [ -n "$SRC_CH" ]; then
+      mapfile -t MARGS < <(python3 -I "$HERE/macenc_core.py" music-args "$SRC_CH" </dev/null)
+    else
+      mapfile -t MARGS < <(python3 -I "$HERE/macenc_core.py" music-args </dev/null)
+    fi
     if [ ${#MARGS[@]} -lt 2 ] || [ "${MARGS[0]}" != "-c:a" ]; then
       MARGS=(-c:a libopus -b:a 192k)        # the settings couldn't be read: the default, Opus 192k
     fi
@@ -446,7 +454,12 @@ while true; do
   fi
   if [ $rc -ne 0 ]; then
     rm -f "$OUT"; [ "$RUN_KIND" = remote ] && rmt_clean
-    if ! gpu_selftest; then              # the GPU can't encode at all: not this file's fault
+    # (1.48.1) Music, audio-only and CPU-only encodes use no GPU, so the NVENC self-test
+    # says nothing about them — and on a CPU worker it must fail, because the GPU is hidden
+    # (CUDA_VISIBLE_DEVICES=""). Those failures are this file's, not the GPU's: skip them
+    # below instead of counting them as GPU faults and stopping the worker.
+    if [ "$MUSIC" = 0 ] && [ "$AUDIO_ONLY" = 0 ] && [ "$CPU_ONLY" = 0 ] && ! gpu_selftest; then
+      # the GPU can't encode at all: not this file's fault
       GPU_FAULTS=$((GPU_FAULTS + 1))
       log "GPU ERROR (ffmpeg rc=$rc): $GPU_LABEL can't start its encoder (driver or CUDA fault?) – file put back in the queue"
       retry_later

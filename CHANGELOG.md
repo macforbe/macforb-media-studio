@@ -2,6 +2,15 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.48.1 – 2026-12-21
+- **Music: 5.1 (and 7.1) FLACs no longer kill the CPU worker.** A multichannel file encoded to
+  Opus or MP3 failed with "Invalid channel layout 5.1(side)", and the worker then blamed the GPU
+  and stopped after 3 tries — so the whole music queue stalled (2,558 files here). Music encodes
+  now downmix multichannel sources to stereo for Opus and MP3 (AAC and FLAC still keep them),
+  and music / audio-only / CPU failures are reported as plain failures instead of GPU faults.
+  The GPU-fault protection for real video encodes is unchanged. Restart the CPU worker after
+  updating; the queued music then encodes.
+
 ## 1.48.0 – 2026-12-20
 - **API tokens, one per app.** Settings → General → API access now lists your tokens and has a
   "Generate token" button: name it after the app (Home Assistant, Uptime Kuma, Homepage…), pick when it

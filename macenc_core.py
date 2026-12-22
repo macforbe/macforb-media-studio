@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.48.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.48.1"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -1101,10 +1101,14 @@ def music_preset(cfg=None):
     return bitrate, min_saving, container, encoder
 
 
-def music_args(cfg=None):
+def music_args(cfg=None, source_channels=None):
     """The ffmpeg audio options for a music encode, from Settings → Encoding → Music (1.45.0):
     encoder and bitrate (none for FLAC: lossless, it takes a compression level instead), plus the
-    sample rate and channels when they are not "keep". encode.sh adds -vn and the tags."""
+    sample rate and channels when they are not "keep". encode.sh adds -vn and the tags.
+    source_channels (1.48.1): the source's channel count, when encode.sh has probed it. A
+    multichannel source is downmixed to stereo for Opus and MP3, which are stereo formats here;
+    without -ac, a 5.1(side) source fails with "Invalid channel layout 5.1(side) for specified
+    mapping family -1". AAC and FLAC keep multichannel sources as they are."""
     cfg = cfg or load_config()
     section = cfg.get("music") or {}
     bitrate, min_saving, container, encoder = music_preset(cfg)
@@ -1120,6 +1124,8 @@ def music_args(cfg=None):
     channels = section.get("channels", "keep")
     if channels in ("stereo", "mono"):
         args += ["-ac", "2" if channels == "stereo" else "1"]
+    elif channels == "keep" and encoder in ("libopus", "libmp3lame") and isinstance(source_channels, int) and source_channels > 2:
+        args += ["-ac", "2"]          # downmix a 5.1/7.1 source: Opus and MP3 are stereo here (1.48.1)
     if encoder == "aac":
         args += ["-movflags", "+faststart"]
     elif encoder == "libmp3lame":
@@ -1630,11 +1636,17 @@ def main(argv):
         macenc_features.all_features()                          # the music defaults live in features/music.py
         bitrate, min_saving, container, encoder = music_preset(cfg)
         print(encoder if cmd == "music-encoder" else f"{bitrate} {min_saving} {container}")
-    elif cmd == "music-args":         # music-args -> ffmpeg audio options, one per line (encode.sh 1.45.0+)
+    elif cmd == "music-args":         # music-args [SOURCE_CHANNELS] -> ffmpeg audio options, one per line (encode.sh 1.45.0+)
         cfg = load_config()
         import macenc_features
         macenc_features.all_features()                          # the music defaults live in features/music.py
-        print("\n".join(music_args(cfg)))
+        source_channels = None
+        if len(argv) > 2:
+            try:
+                source_channels = int(argv[2])
+            except ValueError:
+                source_channels = None                         # no usable hint: keep the old behaviour
+        print("\n".join(music_args(cfg, source_channels)))
     elif cmd == "music-length":       # music-length FILE -> seconds (empty if unreadable)
         length = music_length(argv[2])
         print(f"{length:.3f}" if length else "")
