@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import threading
 import time
@@ -402,6 +403,17 @@ def restart_soon(message, delay=1.5):
     return message
 
 
+def unpack_release(archive, stage):
+    """Unpack a release tarball into stage, safely (1.48.4).
+
+    Python's tarfile with the "data" filter rejects absolute paths, ../ members,
+    device files, setuid bits and links that escape the destination — a bare
+    `tar -xzf` does not. Raises OSError or tarfile.TarError on a bad archive.
+    """
+    with tarfile.open(archive, "r:gz") as tar:
+        tar.extractall(stage, filter="data")
+
+
 # ------------------------------------------- installing from a tarball (1.40.0) ----
 # An install with no .git folder cannot be moved between versions with git, so the release is
 # downloaded to a temporary folder, checked, and swapped in. The old program files are kept beside
@@ -430,9 +442,8 @@ def download_release(version, where=None):
         shutil.rmtree(stage, ignore_errors=True)
         return None, f"could not download the release: {getattr(error, 'reason', error)}"
     try:
-        subprocess.run(["tar", "-xzf", str(archive), "-C", str(stage)], check=True,
-                       capture_output=True, text=True, timeout=300)
-    except (OSError, subprocess.SubprocessError) as error:
+        unpack_release(archive, stage)
+    except (OSError, tarfile.TarError) as error:
         shutil.rmtree(stage, ignore_errors=True)
         return None, f"could not unpack the release: {error}"
     folders = [path for path in stage.iterdir() if path.is_dir()]

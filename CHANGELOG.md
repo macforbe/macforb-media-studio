@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.48.4 – 2026-12-21
+- **Self-update unpacks release tarballs safely.** Downloads are now extracted with Python's
+  `tarfile` using the `data` filter, which rejects absolute paths, `../` members, device
+  files and links escaping the staging folder — instead of a bare `tar -xzf`. The version and
+  required-file checks still run afterwards.
+
 ## 1.48.3 – 2026-12-21
 - **Remote-machine SSH keys are locked to where SSH keys belong.** A machine's key must now be
   a file in macenc's `keys/` folder or in `~/.ssh`, and owner-only (mode 600). It used to accept
