@@ -2,6 +2,13 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.48.2 – 2026-12-21
+- **`mediaenc doctor` tells the truth about CPU workers and music queues.** A stopped CPU worker
+  used to be reported as a “GPU fault” with “reboot or check nvidia-smi”, and the queue was one
+  lump count — even when all 2,567 waiting files were music that GPU workers correctly leave alone.
+  Doctor now says a CPU worker has no GPU (look at the log, just start it), and reports the queue
+  split by kind, warning specifically when music is held up because the CPU worker isn't running.
+
 ## 1.48.1 – 2026-12-21
 - **Music: 5.1 (and 7.1) FLACs no longer kill the CPU worker.** A multichannel file encoded to
   Opus or MP3 failed with "Invalid channel layout 5.1(side)", and the worker then blamed the GPU

@@ -50,7 +50,14 @@ def service_checks(cfg):
         active = systemctl("is-active", unit)
         fault = (state_folder / "gpu-fault").read_text().strip() if (state_folder / "gpu-fault").exists() else ""
         if fault and active != "active":
-            items.append(check(group, name, "fail", f"stopped by a GPU fault. {fault}", f"Reboot (or check nvidia-smi), then: mediaenc start {worker_id}"))
+            if worker.get("cpu"):
+                # (1.48.2) A CPU worker has no GPU: this file is left over from before
+                # 1.48.1, when music failures were blamed on the GPU. No reboot or
+                # driver check helps it — look at what the encoder actually failed on.
+                items.append(check(group, name, "fail", f"stopped after repeated ffmpeg failures. {fault}",
+                                   f"mediaenc log 50 shows what failed. Then: mediaenc start {worker_id}   (no GPU here: do not check nvidia-smi)"))
+            else:
+                items.append(check(group, name, "fail", f"stopped by a GPU fault. {fault}", f"Reboot (or check nvidia-smi), then: mediaenc start {worker_id}"))
             continue
         if active != "active":
             failed = active == "failed"
@@ -93,7 +100,7 @@ def scan_and_queue_checks(cfg):
     timer_on = systemctl("is-enabled", "media-encode-scan.timer") == "enabled"
     with core.db() as con:
         last_scan = float(core.meta_get(con, "last_scan", 0) or 0)
-        oldest = con.execute("SELECT MIN(added), COUNT(*) FROM queue").fetchone()
+        queued = con.execute("SELECT path, added FROM queue").fetchall()
     if not timer_on:
         items.append(check(group, "Hourly scan", "warn", "switched off", "mediaenc autoscan on   (or Settings → Library → Scanning)"))
     elif not last_scan:
@@ -102,18 +109,30 @@ def scan_and_queue_checks(cfg):
         age = time.time() - last_scan
         items.append(check(group, "Hourly scan", "ok" if age < 3 * 3600 else "warn", f"last quick scan {ago(age)}",
                            "" if age < 3 * 3600 else "systemctl --user status media-encode-scan.timer; run mediaenc scan by hand"))
-    oldest_added, count = oldest
-    running = [w for w, worker in core.workers(cfg).items() if systemctl("is-active", worker["unit"]) == "active"]
+    # (1.48.2) Split by kind: music waits for the CPU worker and GPU workers leave
+    # it alone on purpose, so a long music backlog with idle GPUs is not a stuck
+    # video queue — it usually just means the CPU worker is down.
+    count = len(queued)
+    oldest_added = min((added for _path, added in queued), default=None)
+    music_count = sum(1 for path, _added in queued if core.MUSIC_EXT.search(path or ""))
     if not count:
         items.append(check(group, "Queue", "ok", "empty"))
-    elif not running:
-        items.append(check(group, "Queue", "warn", f"{count} file(s) waiting, but no GPU is running", "mediaenc start"))
     else:
         wait = time.time() - (oldest_added or time.time())
-        slow = wait > QUEUE_SLOW_HOURS * 3600
-        items.append(check(group, "Queue", "warn" if slow else "ok", f"{count} file(s), oldest added {ago(wait)}",
-                           "Some files may be held back on purpose (still copying in, or waiting for the rest of a season). "
-                           "If not, look at mediaenc log." if slow else ""))
+        kind_text = f" — {music_count} music, {count - music_count} other" if music_count and music_count < count else " — all music" if music_count else ""
+        workers = core.workers(cfg)
+        active = [wid for wid, worker in workers.items() if systemctl("is-active", worker["unit"]) == "active"]
+        cpu_worker = next((wid for wid, worker in workers.items() if worker.get("cpu")), None)
+        if not active:
+            items.append(check(group, "Queue", "warn", f"{count} file(s){kind_text}, oldest added {ago(wait)}, but no worker is running", "mediaenc start"))
+        elif music_count and cpu_worker and cpu_worker not in active:
+            items.append(check(group, "Queue", "warn", f"{count} file(s){kind_text}, oldest added {ago(wait)} — the CPU music worker isn't running, so GPU workers leave the music alone",
+                               f"mediaenc start {cpu_worker}"))
+        else:
+            slow = wait > QUEUE_SLOW_HOURS * 3600
+            items.append(check(group, "Queue", "warn" if slow else "ok", f"{count} file(s){kind_text}, oldest added {ago(wait)}",
+                               "Some files may be held back on purpose (still copying in, or waiting for the rest of a season). "
+                               "If not, look at mediaenc log." if slow else ""))
     return items
 
 
