@@ -315,6 +315,22 @@ def log_checks(cfg):
                   "the original is never touched.")]
 
 
+def backup_checks(cfg):
+    """(1.50.0) The newest backup must exist and pass its check. Read only."""
+    group = "Backups"
+    try:
+        import macenc_backup
+        result = macenc_backup.verify_latest(cfg)
+    except Exception as error:
+        return [check(group, "Latest backup", "fail", f"couldn't verify it: {error}", "Run a backup now (Settings → General → Backup), then check again.")]
+    if not result.get("name"):
+        return [check(group, "Latest backup", "warn", "no backups yet", "Settings → General → Backup: turn backups on, then \"Back up now\".")]
+    if result["ok"]:
+        return [check(group, "Latest backup", "ok", f"{result['name']} verified ({result.get('size', 0) / 1e6:.1f} MB)")]
+    return [check(group, "Latest backup", "fail", f"{result['name']}: " + "; ".join(result["problems"]),
+                  "Restore an older backup from the Backups tab, or run a backup now.")]
+
+
 def setup_checks(cfg):
     group = "This install"
     items = [check(group, "Data folder", "ok" if os.access(core.DATA, os.W_OK) else "fail", str(core.DATA),
@@ -334,7 +350,7 @@ def setup_checks(cfg):
     return items
 
 
-SECTIONS = (setup_checks, service_checks, gpu_checks, space_checks, scan_and_queue_checks, app_checks, log_checks)
+SECTIONS = (setup_checks, service_checks, gpu_checks, space_checks, scan_and_queue_checks, app_checks, backup_checks, log_checks)
 
 
 def checks(cfg=None):

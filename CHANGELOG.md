@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.50.0 – 2026-12-21
+- **Backup verify & restore.** New **Backups** tab: verify any backup (database integrity,
+  settings/login parse, safe extraction) and restore one from the dashboard — it verifies first,
+  saves a pre-restore safety copy, refuses while a worker runs, then restarts the dashboard.
+  `mediaenc doctor` now checks the newest backup too.
+
 ## 1.49.0 – 2026-12-21
 - **Failure quarantine with optional re-download.** A file that keeps failing ffmpeg is now
   retried up to 3 times (Settings → Encoding → Quarantine), then quarantined: workers leave it

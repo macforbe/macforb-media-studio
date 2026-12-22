@@ -1,0 +1,12 @@
+  <main id="backup_verifyTab" class="hidden">
+    <section class="card">
+      <h2>Backups</h2>
+      <p class="muted" id="backup_verifyHelp">Nightly backups of settings, login, keys and the
+        database (Settings → General → Backup). Verify checks the newest one: the database's
+        integrity, and that the settings and login files parse. Restoring replaces your current
+        state — a safety copy is saved first, and workers must be stopped.</p>
+      <p id="backup_verifySum" class="muted"></p>
+      <button id="backup_verifyCheck">Verify newest backup</button>
+    </section>
+    <div id="backup_verifyList"></div>
+  </main>
