@@ -44,6 +44,9 @@
 !/macenc_guides.py
 !/web/macenc_web.py
 !/web/index.html
+!/web/app-head.js
+!/web/app.js
+!/web/app.css
 !/systemd/macenc-web.service.in
 !/systemd/media-encode@.service.in
 !/web/brand/icon.svg

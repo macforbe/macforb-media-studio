@@ -5,7 +5,7 @@ web/features/legal-page.html. Since 1.42.0 the page names the maker of macenc, M
 the same on every install, so someone who downloads macenc has ready-made pages and nothing to fill in.
 The {{name}} parts are filled in here.
 
-The page says what this app really stores and sends (see the cookie list in index.html: CONSENT_KEY and
+The page says what this app really stores and sends (see the cookie list in web/app-head.js: CONSENT_KEY and
 PREFERENCE_KEYS). If you add a cookie, a browser-storage key or an outside service, add it to the page too.
 """
 import time

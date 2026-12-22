@@ -187,6 +187,46 @@ class TestBackupAndTempGuard(MacencTest):
         self.assertEqual(cli(env), "")
 
 
+class TestCSPHardening(unittest.TestCase):
+    """1.54.0: no inline scripts, so the CSP can drop 'unsafe-inline' for script-src."""
+
+    def setUp(self):
+        self.root = pathlib.Path(__file__).resolve().parents[1]
+
+    def read(self, relative):
+        return (self.root / relative).read_text()
+
+    def test_index_html_has_no_inline_script_or_style(self):
+        html = self.read("web/index.html")
+        self.assertNotIn("<script>", html)
+        self.assertNotIn("<style>", html)
+        for src in ("/app-head.js", "/app.js", "/app.css"):
+            self.assertIn(f'href="{src}"' if src.endswith(".css") else f'src="{src}"', html)
+
+    def test_csp_allows_no_inline_scripts(self):
+        web = self.read("web/macenc_web.py")
+        self.assertIn("script-src 'self'", web)
+        self.assertNotIn("script-src 'self' 'unsafe-inline'", web)
+
+    def test_app_files_exist_and_are_servable_pre_login(self):
+        for path, (file_name, _ctype) in mw.APP_FILES.items():
+            self.assertTrue((mw.WEB / file_name).is_file(), f"{path} -> {file_name}")
+
+    def test_no_inline_onerror_handlers(self):
+        files = ["web/app.js", "web/app-head.js", "web/features/legal-page.js",
+                 "web/features/music.js", "web/features/details.js", "web/features/search.js"]
+        for relative in files:
+            self.assertNotIn('onerror="this.', self.read(relative), relative)
+        self.assertIn('data-onerror', self.read("web/app.js"))
+
+    def test_new_files_are_tracked_and_shipped(self):
+        self.assertIn("!/web/app.js", self.read(".gitignore"))
+        self.assertIn("web/app.js", self.read("make-release.sh"))
+        # legal-page.js is covered by the web/features/*.js globs in both files
+        self.assertIn("!/web/features/*.js", self.read(".gitignore"))
+        self.assertIn("web/features/*.js", self.read("make-release.sh"))
+
+
 if __name__ == "__main__":
     unittest.main()
 

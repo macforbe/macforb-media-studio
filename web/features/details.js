@@ -96,7 +96,7 @@
       isMovie && d.tmdb && link(`https://www.themoviedb.org/movie/${d.tmdb}`, "TMDb ↗"),
       isShow && d.tvdb && link(`https://www.thetvdb.com/dereferrer/series/${d.tvdb}`, "TVDB ↗"),
     ].filter(Boolean).join("");
-    return `${d.poster ? `<img class="dt-poster" alt="" src="${posterUrl(d.poster, "large")}" onerror="this.remove()">` : ""}
+    return `${d.poster ? `<img class="dt-poster" alt="" src="${posterUrl(d.poster, "large")}" data-onerror="remove">` : ""}
       <div class="dt-info">
         <div class="eyebrow">${isMovie ? "Movie · Radarr" : isShow ? "TV show · Sonarr" : "File"}${d.monitored === false ? " · unmonitored" : ""}</div>
         <h1>${esc(d.title)}</h1>
@@ -242,8 +242,8 @@
     if (d.error) { $("dtHead").innerHTML = `<div class="dt-info"><h1>Not found</h1><div class="dt-overview">${esc(d.error)}</div></div>`; return; }
     current = Object.assign(d, {_query: query});
     document.title = `${d.title} – macenc`;
-    setHtml($("dtBg"), d.poster ? `<img class="blurred" alt="" src="${posterUrl(d.poster, "large")}" onerror="this.remove()">
-      <img alt="" src="${posterUrl(d.poster, "fanart")}" onerror="this.remove()">` : "");
+    setHtml($("dtBg"), d.poster ? `<img class="blurred" alt="" src="${posterUrl(d.poster, "large")}" data-onerror="remove">
+      <img alt="" src="${posterUrl(d.poster, "fanart")}" data-onerror="remove">` : "");
     $("dtHead").innerHTML = header(d, links);
     $("dtBody").innerHTML = d.kind === "show" ? showBody(d) : d.kind === "movie" ? movieBody(d) : historyCard(d.history);
   }

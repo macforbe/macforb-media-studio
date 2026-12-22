@@ -2,6 +2,16 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.54.0 – 2026-12-21
+- **CSP hardening.** The dashboard's inline script and styles are now external files
+  (`web/app-head.js`, `web/app.js`, `web/app.css`, served pre-login like the brand
+  files), so the Content-Security-Policy no longer allows inline scripts
+  (`script-src 'self'`, plus `object-src 'none'` and `base-uri 'self'`). Inline
+  image `onerror` handlers became `data-onerror` handled by one capture-phase
+  listener in `app.js`; the Privacy/Cookies/Terms page's script was extracted
+  the same way. Inline `style=` attributes are still used all over the page, so
+  `style-src` keeps `'unsafe-inline'` for now.
+
 ## 1.53.0 – 2026-12-21
 - **Tests and CI.** A stdlib `unittest` suite (`tests/test_macenc.py`, 13 tests) covers the
   risky logic: music downmix, quarantine and `pick()`, backup verify, the Secure-cookie

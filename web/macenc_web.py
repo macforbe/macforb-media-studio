@@ -44,6 +44,15 @@ def read_text_or_empty(path):
 # The app icon and logo in web/brand/, with the content type each is sent as
 BRAND_FILES = {"icon.svg": "image/svg+xml", "favicon.svg": "image/svg+xml", "logo.svg": "image/svg+xml",
                "logo-on-light.svg": "image/svg+xml", "icon-180.png": "image/png", "icon-512.png": "image/png"}
+
+# The dashboard's own files, extracted from index.html in 1.54.0 so the CSP can drop
+# 'unsafe-inline' for scripts. Served before the login check, like /brand/: the login
+# page itself needs them. Path -> (file under WEB/, content type). Only these files
+# can be reached this way.
+APP_FILES = {"/app-head.js": ("app-head.js", "text/javascript; charset=utf-8"),
+             "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+             "/app.css": ("app.css", "text/css; charset=utf-8"),
+             "/legal-page.js": ("features/legal-page.js", "text/javascript; charset=utf-8")}
 STATE = core.STATE                      # in the data folder (core.DATA)
 AUTH_FILE = core.AUTH_FILE              # data folder: web/auth.json
 MEDIAENC = str(APP / "mediaenc")
@@ -1581,8 +1590,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        # Scripts are external files only (1.54.0: index.html's code is in
+        # app-head.js / app.js, so script-src needs no 'unsafe-inline'). Inline
+        # style= attributes are still used all over the page, so style-src keeps it.
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
+                         "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+                         "object-src 'none'; base-uri 'self'")
         for k, v in headers:
             self.send_header(k, v)
         self.end_headers()
@@ -1633,6 +1646,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(404, {"error": "Not found."})
             return self.send(200, (WEB / "brand" / file_name).read_bytes(), BRAND_FILES[file_name],
                              headers=[("Cache-Control", "public, max-age=86400")])
+        if path in APP_FILES:
+            file_name, ctype = APP_FILES[path]
+            if not (WEB / file_name).is_file():
+                return self.send(404, {"error": "Not found."})
+            return self.send(200, (WEB / file_name).read_bytes(), ctype)
         if path == "/api/session":
             return self.send(200, {"account": ACCOUNTS.exists(), "logged_in": ACCOUNTS.valid(self.token()),
                                    "version": core.VERSION, "owner": core.load_config()["about"]["owner"],

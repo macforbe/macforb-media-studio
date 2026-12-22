@@ -46,7 +46,7 @@
 
   function draw() {
     list.innerHTML = results.length ? results.map((r, i) => `<div class="sk-item${i === chosen ? " on" : ""}" role="option" data-i="${i}">
-        ${r.poster ? `<img class="thumb" alt="" src="/api/poster?${r.poster}&s=small" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'sk-icon',textContent:'🎬'}))">`
+        ${r.poster ? `<img class="thumb" alt="" src="/api/poster?${r.poster}&s=small" data-onerror="icon">`
                    : `<span class="sk-icon">${esc(r.icon || "🎬")}</span>`}
         <div><div class="tt">${esc(r.title)}${r.year ? ` <span class="muted">(${esc(String(r.year))})</span>` : ""}</div><div class="sm">${esc(r.sub || "")}</div></div>
       </div>`).join("") : `<div class="muted small sk-empty">${input.value.trim() ? "Nothing found." : "Type a title, a page or an action."}</div>`;

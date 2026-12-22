@@ -170,7 +170,7 @@
   const STATE_TEXT = {encoded: "Encoded", queued: "Queued", encoding: "Encoding now", kept: "Left as is", waiting: "Not queued yet"};
   function tileHtml(kind, name, sub, artist, album) {
     return `<button type="button" class="ml-tile ${kind}" data-ml-${kind}="${esc(name)}" title="${esc(name)}">
-      <div class="art"><div class="ph">${initials(name)}</div><img loading="lazy" alt="" src="${artUrl(artist, album)}" onerror="this.remove()"></div>
+      <div class="art"><div class="ph">${initials(name)}</div><img loading="lazy" alt="" src="${artUrl(artist, album)}" data-onerror="remove"></div>
       <div class="t">${esc(name)}</div><div class="s">${esc(sub)}</div></button>`;
   }
   function crumbs() {
@@ -208,7 +208,7 @@
           <td class="num"><span class="ml-state ${s.state}"${s.why ? ` title="${esc(s.why)}"` : ""}>${STATE_TEXT[s.state] || s.state}</span>
           ${canQueue ? ` <button data-add="${esc(s.file)}">Encode next</button>` : ""}</td></tr>`;
       }).join("");
-      body.innerHTML = `<div class="ml-album"><div class="art"><img alt="" src="${artUrl(d.artist, d.album)}" onerror="this.remove()"></div>
+      body.innerHTML = `<div class="ml-album"><div class="art"><img alt="" src="${artUrl(d.artist, d.album)}" data-onerror="remove"></div>
         <div><div class="muted">${songsWord(d.songs.length)} · ${sizeText(total)} · ${encoded} encoded</div>
         <div class="scroll" style="max-height:640px;margin-top:8px"><table><thead><tr><th>Song</th><th>Type</th><th class="num">Size</th><th class="num"></th></tr></thead>
         <tbody>${rows}</tbody></table></div>
