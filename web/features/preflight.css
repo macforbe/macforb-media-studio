@@ -1,0 +1,12 @@
+/* Encode preview (features/preflight.py, 1.55.0) */
+#preflightTab { display: grid; gap: 22px; }
+#preflightTab.hidden { display: none; }
+#preflightTab label { display: block; margin: 10px 0; font-weight: 600; }
+#preflightTab select, #preflightTab input { display: block; width: 100%; margin-top: 4px; }
+.pf-verdict { font-weight: 700; margin: 0 0 10px; }
+.pf-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 0 0 12px; }
+.pf-facts div { border-bottom: 1px solid rgba(255,255,255,.08); padding-bottom: 6px; }
+.pf-facts dt { color: var(--muted); font-size: 12px; }
+.pf-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.pf-list { margin: 4px 0 10px; padding-left: 18px; }
+.pf-list li { margin: 3px 0; }

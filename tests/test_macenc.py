@@ -260,6 +260,84 @@ class TestOfflineFolders(MacencTest):
         self.assertFalse(core._on_separate_mount("/definitely-not-here"))
 
 
+class TestPreflight(MacencTest):
+    """features/preflight.py: the preview must reuse check.py's verdict and streams.py's keep rules."""
+
+    def setUp(self):
+        super().setUp()
+        self.preflight = load_module("preflight_under_test", "features/preflight.py")
+        self.cfg = json.loads(json.dumps(core.DEFAULTS))   # audio/subtitle/encode settings as shipped
+
+    def probe_info(self):
+        return {"format": {"duration": "5400", "bit_rate": "18000000"},
+                "streams": [
+                    {"codec_type": "video", "codec_name": "hevc", "width": 1920, "height": 1080,
+                     "color_transfer": "bt709", "disposition": {}},
+                    {"codec_type": "audio", "codec_name": "truehd", "channels": 6, "tags": {"language": "eng"}},
+                    {"codec_type": "audio", "codec_name": "aac", "channels": 2, "tags": {"language": "fra"}},
+                    {"codec_type": "audio", "codec_name": "aac", "channels": 2, "tags": {"language": "eng"},
+                     "disposition": {"comment": 1}},
+                    {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "eng"}},
+                    {"codec_type": "subtitle", "codec_name": "ass", "tags": {"language": "fra"}},
+                    {"codec_type": "subtitle", "codec_name": "subrip", "tags": {}},
+                ]}
+
+    def test_parse_check_output(self):
+        pf = self.preflight
+        self.assertEqual(pf.parse_check_output("1080p\tSDR\t12345\n"),
+                         {"verdict": "encode", "resolution": "1080p", "hdr": "SDR", "bitrate_kbps": 12345})
+        self.assertEqual(pf.parse_check_output("AUDIO\t4K\tHDR\t9000")["verdict"], "audio-only")
+        self.assertEqual(pf.parse_check_output("SKIP\talready small (3000 kbps)")["reason"],
+                         "already small (3000 kbps)")
+        self.assertEqual(pf.parse_check_output("garbage")["verdict"], "unknown")
+
+    def test_resolution_and_video_stream(self):
+        pf = self.preflight
+        self.assertEqual([pf.resolution_of(w) for w in (3840, 1920, 1280, 640)], ["4K", "1080p", "720p", "SD"])
+        info = {"streams": [{"codec_type": "video", "disposition": {"attached_pic": 1}},
+                             {"codec_type": "video", "codec_name": "hevc", "disposition": {}}]}
+        self.assertEqual(pf.video_stream(info)["codec_name"], "hevc")
+
+    def test_audio_plan_keeps_wanted_and_converts_lossless(self):
+        plan = self.preflight.audio_plan(self.probe_info(), self.cfg)
+        self.assertEqual(len(plan["kept"]), 1)                    # French and the commentary track go
+        self.assertEqual(plan["dropped"], 2)
+        kept = plan["kept"][0]
+        self.assertEqual((kept["language"], kept["action"], kept["to"], kept["bitrate"]),
+                         ("eng", "convert", "EAC3 5.1", "640k"))  # lossless -> EAC3 5.1 640k (MACENC.md)
+
+    def test_audio_plan_never_goes_silent(self):
+        info = {"streams": [{"codec_type": "audio", "codec_name": "aac", "channels": 2, "tags": {"language": "fra"}}]}
+        plan = self.preflight.audio_plan(info, self.cfg)
+        self.assertEqual(len(plan["kept"]), 1)
+        self.assertEqual(plan["kept"][0]["language"], "fre")   # lang_code normalises "fra" -> "fre"
+
+    def test_subtitle_plan(self):
+        plan = self.preflight.subtitle_plan(self.probe_info(), self.cfg)
+        self.assertEqual([s["language"] for s in plan["kept"]], ["eng", "untagged"])
+        self.assertEqual(plan["dropped"], 1)
+
+    def test_quality_targets_fall_back_to_core(self):
+        with unittest.mock.patch.object(self.preflight.subprocess, "run", side_effect=OSError("no CLI")):
+            targets = self.preflight.quality_targets("/tmp/x.mkv", "1080p", "SDR", self.cfg)
+        self.assertEqual(targets["cq"], 28)                       # Balanced 1080p in ENCODE_PRESETS
+        self.assertEqual(targets["min_saving"], 15)
+
+    def test_api_preflight_rejects_missing_file(self):
+        with self.assertRaises(ValueError):
+            self.preflight.api_preflight({"path": ["/definitely/not/here.mkv"]})
+
+    def test_api_preflight_on_unreadable_file_is_a_skip(self):
+        answer = self.preflight.api_preflight({"path": [self.make_file()]})
+        self.assertEqual(answer["verdict"], "skip")               # check.py: probe failed
+        self.assertIsNone(answer["plan"])
+
+    def test_feature_is_registered(self):
+        self.assertEqual(self.preflight.FEATURE.name, "preflight")
+        self.assertIn("/api/preflight", self.preflight.FEATURE.get)
+        self.assertEqual(self.preflight.FEATURE.tab["label"], "Preview")
+
+
 if __name__ == "__main__":
     unittest.main()
 
