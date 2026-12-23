@@ -2,6 +2,19 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.56.0 – 2026-12-23
+- **Cloud backup.** Settings → General → Cloud backup adds a service drop-down
+  (Google Drive first), its own on/off switch beside the local backup, and
+  Connect / Upload now / Disconnect buttons. When on, one backup is uploaded
+  every night at the local backup's time, keeping only the newest N; the
+  local backup keeps its own switch and folder. Google is asked only for the
+  `drive.file` scope (files macenc creates), tokens are saved mode 600 and are
+  never put in a backup archive. Set up once in the Google Cloud Console:
+  enable the Drive API, make an OAuth 2.0 web client, and add the redirect
+  URI shown in the card exactly. No new packages: the OAuth 2.0 + upload work
+  is `cloud_backup.py`, standard library only, and is written so other apps
+  can reuse it by registering their own provider.
+
 ## 1.55.0 – 2026-12-23
 - **Encode preview.** A new Preview tab shows what macenc would do with one file — encode,
   audio-only or skip (and why), the CQ and bitrate cap, and which audio and subtitle tracks

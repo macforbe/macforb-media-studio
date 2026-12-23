@@ -1688,9 +1688,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if feature_route:                     # a route of a feature in features/ (logged-in users only)
             try:
                 result = feature_route(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
-                if isinstance(result, features.Raw):  # not JSON: a picture, a CSV file
-                    return self.send(200, result.body, result.content_type, headers=result.headers)
-                return self.send(200, result)
+                code = 200
+                if isinstance(result, tuple):     # (status, body): a redirect, e.g. an OAuth login (1.56.0)
+                    code, result = result
+                if isinstance(result, features.Raw):  # not JSON: a picture, a CSV file, a redirect
+                    return self.send(code, result.body, result.content_type, headers=result.headers)
+                return self.send(code, result)
             except ValueError as error:
                 return self.send(400, {"error": str(error)})
             except LookupError as error:          # nothing there (e.g. no cover for this album): 404

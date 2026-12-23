@@ -15,8 +15,10 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
+import urllib.parse
 
 os.environ["MACENC_DATA"] = tempfile.mkdtemp(prefix="macenc-tests-")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -336,6 +338,131 @@ class TestPreflight(MacencTest):
         self.assertEqual(self.preflight.FEATURE.name, "preflight")
         self.assertIn("/api/preflight", self.preflight.FEATURE.get)
         self.assertEqual(self.preflight.FEATURE.tab["label"], "Preview")
+
+
+class TestCloudBackup(MacencTest):
+    """cloud_backup.py (stdlib OAuth 2.0 + upload) and features/cloud_backup.py."""
+
+    def setUp(self):
+        super().setUp()
+        import cloud_backup as cb
+        self.cb = cb
+        self.feature = load_module("cloud_backup_feature_under_test", "features/cloud_backup.py")
+        with core.db() as con:
+            pass
+
+    def _store(self):
+        return self.cb.TokenStore(core.DATA / "cloud-backup" / "tokens.json")
+
+    def test_only_google_is_registered_and_only_drive_file_scope(self):
+        self.assertEqual(self.cb.provider_ids(), ["google"])
+        self.assertEqual(self.cb.PROVIDERS["google"].scopes,
+                         ("https://www.googleapis.com/auth/drive.file",))
+        with self.assertRaises(self.cb.CloudBackupError):
+            self.cb.get_provider("dropbox")
+
+    def test_token_store_is_mode_600(self):
+        store = self._store()
+        store.save_tokens({"access_token": "tok", "refresh_token": "ref", "expiry": 9999999999})
+        self.assertEqual(store.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(store.load_tokens()["access_token"], "tok")
+
+    def test_begin_authorization_url_has_pkce_and_drive_file_scope(self):
+        url = self.cb.begin_authorization("google", "client-1",
+                                          "https://encode.example/api/cloud-backup/callback", self._store())
+        query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
+        pending = self._store().load_pending()
+        expected = self.cb._base64_url(__import__("hashlib").sha256(pending["code_verifier"].encode()).digest())
+        self.assertEqual(query["scope"], "https://www.googleapis.com/auth/drive.file")
+        self.assertEqual((query["access_type"], query["code_challenge_method"], query["code_challenge"]),
+                         ("offline", "S256", expected))
+        self.assertEqual(query["state"], pending["state"])
+
+    def test_complete_rejects_wrong_state_and_clears_pending(self):
+        store = self._store()
+        store.save_pending("right-state", "verifier", time.time() + 600)
+        with self.assertRaises(self.cb.CloudBackupError):
+            self.cb.complete_authorization("google", "id", "secret",
+                                            "https://example/api", "code", "wrong-state", store)
+        self.assertIsNone(store.load_pending())
+
+    def test_complete_saves_tokens_on_success(self):
+        store = self._store()
+        store.save_pending("state-1", "verifier-1", time.time() + 600)
+        with unittest.mock.patch.object(self.cb.PROVIDERS["google"], "exchange_code",
+                                         return_value={"access_token": "tok", "refresh_token": "ref"}) as trade:
+            self.cb.complete_authorization("google", "id", "secret", "https://example/api", "code-1", "state-1", store)
+        trade.assert_called_once()
+        self.assertEqual(store.load_tokens()["access_token"], "tok")
+
+    def test_google_upload_prunes_older_copies(self):
+        calls = []
+        def fake_http(method, url, data=None, headers=None, timeout=60):
+            calls.append((method, url, data, headers))
+            if "uploadType=multipart" in url:
+                self.assertIn(b"macenc-backup-2026-12-23.tar.gz", data)
+                self.assertIn(b"BACKUP BYTES", data)
+                self.assertTrue(headers["Content-Type"].startswith("multipart/related; boundary="))
+                return {"id": "file-new"}
+            if method == "GET":
+                return {"files": [{"id": f"old-{n}"} for n in range(4)]}
+            self.assertEqual(method, "DELETE")
+            return {}
+        with tempfile.TemporaryDirectory() as scratch:
+            path = pathlib.Path(scratch) / "macenc-backup-2026-12-23.tar.gz"
+            path.write_bytes(b"BACKUP BYTES")
+            with unittest.mock.patch.object(self.cb, "_http_json", fake_http):
+                result = self.cb.PROVIDERS["google"].upload_file(
+                    str(path), path.name,
+                    {"access_token": "tok", "refresh_token": "ref", "expiry": time.time() + 3600},
+                    keep=2, name_prefix="macenc-backup-")
+        self.assertEqual((result["id"], result["pruned"]), ("file-new", 2))
+        self.assertEqual([call[0] for call in calls], ["POST", "GET", "DELETE", "DELETE"])
+
+
+    def test_feature_is_registered(self):
+        feature = self.feature.FEATURE
+        self.assertEqual(feature.name, "cloud_backup")
+        self.assertIn("/api/cloud-backup/connect", feature.get)
+        self.assertIn("/api/cloud-backup/callback", feature.public_get)
+        self.assertIn("/api/cloud-backup/upload", feature.post)
+        self.assertEqual(feature.jobs[0]["name"], "nightly")
+
+    def test_validate_needs_client_and_https_redirect(self):
+        base = {"enabled": True, "provider": "google", "client_id": "", "client_secret": "", "redirect_uri": ""}
+        with self.assertRaises(ValueError):
+            self.feature.validate(base, {})
+        with self.assertRaises(ValueError):
+            self.feature.validate({**base, "client_id": "id", "client_secret": "s",
+                                   "redirect_uri": "http://192.168.1.36/api/cloud-backup/callback"}, {})
+        self.feature.validate({**base, "client_id": "id", "client_secret": "s",
+                              "redirect_uri": "https://encode.macforbe.com/api/cloud-backup/callback"}, {})
+        self.feature.validate({"enabled": False}, {})
+
+    def test_connect_returns_302_and_stores_pending(self):
+        (core.DATA / "config.json").write_text(json.dumps({
+            "cloud_backup": {"enabled": True, "provider": "google", "client_id": "client-1",
+                             "client_secret": "secret-1",
+                             "redirect_uri": "https://encode.macforbe.com/api/cloud-backup/callback"}}))
+        code, body = self.feature.api_connect({})
+        self.assertEqual(code, 302)
+        self.assertTrue(body.headers[0][1].startswith("https://accounts.google.com/"))
+        self.assertIsNotNone(self._store().load_pending())
+
+    def test_callback_rejects_bad_state_without_login(self):
+        code, body = self.feature.api_callback({"state": ["nope"]}, False, {})
+        self.assertEqual(code, 200)   # public route: no session cookie survives the provider redirect
+        self.assertIn(b"failed", body.body)
+
+    def test_callback_redirects_home_on_success(self):
+        with unittest.mock.patch.object(self.cb, "complete_authorization", return_value={"access_token": "tok"}):
+            code, body = self.feature.api_callback({"code": ["c"], "state": ["s"]}, False, {})
+        self.assertEqual((code, body.headers[0]), (302, ("Location", "/")))
+
+    def test_upload_and_scheduled_upload_do_nothing_when_off(self):
+        with self.assertRaises(ValueError):
+            self.feature.post_upload({})
+        self.feature.scheduled_upload()   # cloud_backup off by default: no error, no upload
 
 
 if __name__ == "__main__":

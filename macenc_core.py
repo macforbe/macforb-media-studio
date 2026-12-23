@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.55.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.56.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -87,7 +87,7 @@ CACHE = DATA / "cache"
 DATA_ITEMS = ["config.json", "macenc.db", "candidates.tsv", "done.tsv", "skipped.tsv", "originals.tsv", "encoded-details.tsv",
               "library-encodings.tsv", "audio.csv", "report.txt", "encode.log", "pathmap.conf", "workers.conf",
               "title-quality.json", "kept-originals.json", "restored-originals.json",
-              "events.jsonl", "frames", "thumbnails", "logs", "cache", "state", "queue", "keys", "web/auth.json", "backups", "themes"]
+              "events.jsonl", "frames", "thumbnails", "logs", "cache", "state", "queue", "keys", "web/auth.json", "backups", "themes", "cloud-backup"]
 VIDEO_EXT = re.compile(r"\.(mkv|mp4|m4v|avi|ts|m2ts|mov|wmv)$", re.I)
 # Music files (features/music.py, since 1.43.0): re-encoded to the chosen music format instead of a video re-encode
 MUSIC_EXT = re.compile(r"\.(flac|wav|aiff?|alac|m4a|mp3|opus|ogg|mka)$", re.I)
