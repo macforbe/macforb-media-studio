@@ -80,10 +80,14 @@ def api_status(query):
         last = core.meta_get(con, "last_cloud_backup")
         last_file = core.meta_get(con, "last_cloud_backup_file")
     pending = store.load_pending() if not store.load_tokens() else None
+    provider = cloud_backup.PROVIDERS.get(section.get("provider", "google"))
+    setup = ({"url": provider.setup_url, "steps": list(provider.setup_steps)}
+             if provider and provider.setup_url else None)
     return {"providers": [{"id": provider_id, "title": cloud_backup.PROVIDERS[provider_id].title}
                           for provider_id in cloud_backup.provider_ids()],
             "provider": section.get("provider", "google"), "enabled": bool(section.get("enabled")),
             "connected": bool(store.load_tokens()), "client_id_set": bool(_effective_client_id(section)),
+            "setup": setup,
             "pending": ({"verification_url": pending.get("verification_url", ""),
                         "verification_url_complete": pending.get("verification_url_complete", ""),
                         "user_code": pending.get("user_code", "")}
@@ -99,6 +103,9 @@ def post_connect(body):
     """
     import cloud_backup
     section = _settings()
+    if not _effective_client_id(section):
+        raise ValueError("No client ID yet: follow the setup steps in the card, paste the Client ID in, "
+                         "click Save, then click Connect again.")
     try:
         return cloud_backup.begin_device_authorization(section.get("provider", "google"),
                                                         _effective_client_id(section), _store())

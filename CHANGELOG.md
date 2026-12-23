@@ -2,6 +2,14 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.59.0 – 2026-12-23
+- **Cloud backup no longer dead-ends without a client ID.** The Settings
+  card now shows the one-time setup steps (with a direct link to the
+  Google Cloud Console Credentials page) and hides Connect until a client
+  ID is pasted in and saved. Providers declare their own setup steps in
+  `cloud_providers/<id>.py` (`setup_url` / `setup_steps`), so a future
+  service brings its own instructions.
+
 ## 1.58.0 – 2026-12-23
 - **Cloud providers are now drop-in files.** Each service lives in its own
   file in `cloud_providers/` (Google Drive moved out of `cloud_backup.py`

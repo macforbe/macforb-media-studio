@@ -12,7 +12,26 @@
           + (d.last ? " · last upload: " + new Date(d.last * 1000).toLocaleString() : " · nothing uploaded yet")
         : d.pending
           ? "Waiting: enter the code below on Google's sign-in page. macenc checks every 30 seconds."
-          : "Not connected yet. Click Connect, then enter the code on Google's sign-in page.";
+          : !d.client_id_set
+            ? "One-time setup needed (about 2 minutes): create a free client ID with the steps below, paste it in Client ID, click Save, then Connect."
+            : "Not connected yet. Click Connect, then enter the code on Google's sign-in page.";
+      var setupBox = document.getElementById("cbkSetup");
+      if (setupBox) {
+        var showSetup = !d.connected && !d.pending && !d.client_id_set && d.setup;
+        setupBox.classList.toggle("hidden", !showSetup);
+        if (showSetup) {
+          setupBox.innerHTML = "";
+          var link = document.createElement("a");
+          link.href = d.setup.url; link.target = "_blank"; link.rel = "noopener";
+          link.textContent = "Open Google Cloud Console → Credentials";
+          setupBox.appendChild(link);
+          var list = document.createElement("ol");
+          (d.setup.steps || []).forEach(function (step) {
+            var item = document.createElement("li"); item.textContent = step; list.appendChild(item);
+          });
+          setupBox.appendChild(list);
+        }
+      }
       var codeBox = document.getElementById("cbkCode");
       if (codeBox) {
         codeBox.classList.toggle("hidden", !d.pending);
@@ -28,7 +47,7 @@
         }
       }
       var connect = document.getElementById("cbkConnect");
-      if (connect) connect.classList.toggle("hidden", d.connected || !!d.pending);
+      if (connect) connect.classList.toggle("hidden", d.connected || !!d.pending || !d.client_id_set);
       var disconnect = document.getElementById("cbkDisconnect");
       if (disconnect) disconnect.classList.toggle("hidden", !d.connected);
       var upload = document.getElementById("cbkUpload");
@@ -57,6 +76,10 @@
     codeBox.id = "cbkCode";
     codeBox.className = "help hidden";
     codeBox.style.flex = "1 1 100%";
+    var setupBox = document.createElement("div");
+    setupBox.id = "cbkSetup";
+    setupBox.className = "help hidden";
+    setupBox.style.flex = "1 1 100%";
     var connect = document.createElement("button");
     connect.id = "cbkConnect";
     connect.type = "button";
@@ -70,7 +93,7 @@
     disconnect.id = "cbkDisconnect";
     disconnect.type = "button";
     disconnect.textContent = "Disconnect";
-    row.append(status, codeBox, connect, upload, disconnect);
+    row.append(status, setupBox, codeBox, connect, upload, disconnect);
     card.appendChild(row);
     refreshStatus(status);
     connect.addEventListener("click", function () {

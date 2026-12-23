@@ -186,6 +186,8 @@ class CloudProvider:
     token_url = ""
     scopes = ()            # only the narrowest scopes that can do the job
     extra_auth_params = {}  # provider-specific consent-screen options
+    setup_url = ""         # developer-console page for creating a client ID (shown until one is set)
+    setup_steps = ()       # plain-English one-time setup, shown beside setup_url
 
     def authorization_url(self, state, code_challenge, redirect_uri, client_id):
         """The URL to send the user's browser to, to log in and consent."""
@@ -354,8 +356,8 @@ def begin_device_authorization(provider_id, client_id, token_store):
     """Start a device login: ask the provider for a code, remember it, and
     return what the user needs to type it in (verification URL + user code)."""
     if not (client_id or "").strip():
-        raise CloudBackupError("No client ID yet: the app's built-in one isn't set, so enter your own "
-                               "(a \"TV and Limited Input device\" client from the provider's console).")
+        raise CloudBackupError("No client ID yet. Create one with the setup steps in the card above, "
+                               "paste it in Client ID, click Save, then click Connect again.")
     answer = get_provider(provider_id).request_device_code(client_id)
     pending = {
         "kind": "device", "client_id": client_id,

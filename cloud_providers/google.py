@@ -20,6 +20,18 @@ class GoogleDriveProvider(CloudProvider):
     token_url = "https://oauth2.googleapis.com/token"
     device_code_url = "https://oauth2.googleapis.com/device/code"   # public "TV and Limited Input device" client
     scopes = ("https://www.googleapis.com/auth/drive.file",)
+    # Shown in the Settings card until a client ID exists (built-in or pasted).
+    setup_url = "https://console.cloud.google.com/apis/credentials"
+    setup_steps = (
+        "In Google Cloud Console, create a project (or pick one), then enable the Google Drive API: "
+        "APIs & Services → Library → Google Drive API → Enable.",
+        "APIs & Services → OAuth consent screen: set the app name and set Publishing status to "
+        "In production. (No verification is needed for the drive.file scope.)",
+        "APIs & Services → Credentials → Create credentials → OAuth client ID → Application type: "
+        "TV and Limited Input device → Create.",
+        "Copy the Client ID (it ends in .apps.googleusercontent.com), paste it in Client ID above, "
+        "click Save, then click Connect.",
+    )
     _upload_url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
     _files_url = "https://www.googleapis.com/drive/v3/files"
 

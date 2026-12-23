@@ -386,6 +386,15 @@ class TestCloudBackup(MacencTest):
         field = next(f for f in self.feature.FEATURE.fields if f["key"] == "provider")
         self.assertEqual(field["options"], [["google", "Google Drive"]])
 
+    def test_google_provider_has_setup_help_until_a_client_id_exists(self):
+        provider = self.cb.PROVIDERS["google"]
+        self.assertTrue(provider.setup_url.startswith("https://console.cloud.google.com/"))
+        self.assertGreaterEqual(len(provider.setup_steps), 3)
+        self.assertIn("TV and Limited Input device", " ".join(provider.setup_steps))
+        status = self.feature.api_status({})   # no client ID in this test's config
+        self.assertFalse(status["client_id_set"])
+        self.assertEqual(status["setup"]["url"], provider.setup_url)
+
     def test_token_store_is_mode_600(self):
         store = self._store()
         store.save_tokens({"access_token": "tok", "refresh_token": "ref", "expiry": 9999999999})
