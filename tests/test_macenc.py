@@ -361,6 +361,31 @@ class TestCloudBackup(MacencTest):
         with self.assertRaises(self.cb.CloudBackupError):
             self.cb.get_provider("dropbox")
 
+    def test_load_providers_discovers_a_new_file_without_touching_core(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pathlib.Path(folder, "example.py").write_text(
+                "import cloud_backup\nfrom cloud_backup import CloudProvider\n"
+                "class ExampleProvider(CloudProvider):\n"
+                "    id = 'example'\n    title = 'Example cloud'\n"
+                "    scopes = ('example:write',)\n"
+                "BUILTIN_CLIENT_ID = 'example-client'\nPROVIDER = ExampleProvider()\n")
+            pathlib.Path(folder, "_draft.py").write_text("PROVIDER = 'not a provider'\n")  # underscore: ignored
+            pathlib.Path(folder, "broken.py").write_text("def broken(:\n")                # syntax error: skipped
+            try:
+                self.cb.load_providers(folder)
+                self.assertEqual(self.cb.provider_ids(), ["example"])
+                self.assertEqual(self.cb.BUILTIN_CLIENT_IDS, {"example": "example-client"})
+                self.assertEqual(len(self.cb.PROVIDER_ERRORS), 1)
+                self.assertIn("broken.py", self.cb.PROVIDER_ERRORS[0])
+            finally:
+                self.cb.load_providers()   # restore the real cloud_providers/ folder
+        self.assertEqual(self.cb.provider_ids(), ["google"])
+        self.assertEqual(self.cb.PROVIDER_ERRORS, [])
+
+    def test_feature_drop_down_follows_discovery(self):
+        field = next(f for f in self.feature.FEATURE.fields if f["key"] == "provider")
+        self.assertEqual(field["options"], [["google", "Google Drive"]])
+
     def test_token_store_is_mode_600(self):
         store = self._store()
         store.save_tokens({"access_token": "tok", "refresh_token": "ref", "expiry": 9999999999})

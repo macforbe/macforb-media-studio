@@ -56,6 +56,10 @@
 !/systemd/media-encode-scan.timer.in
 !/macenc_features.py
 !/cloud_backup.py
+!/cloud_providers/
+/cloud_providers/*
+!/cloud_providers/*.py
+!/cloud_providers/README.md
 !/features/
 /features/*
 !/features/*.py

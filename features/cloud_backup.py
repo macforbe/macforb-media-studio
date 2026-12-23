@@ -1,4 +1,4 @@
-"""Cloud backup (1.57.0): send the nightly backup to Google Drive, as a feature.
+"""Cloud backup (1.58.0): send the nightly backup to a cloud service, as a feature.
 
 The local backup (Settings -> General -> Backup, macenc_backup.py) and this one
 switch on and off separately. When cloud backup is on, the dashboard uploads
@@ -23,9 +23,16 @@ import threading
 import time
 from pathlib import Path
 
+import cloud_backup
 from macenc_features import Feature
 
 _upload_lock = threading.Lock()   # one upload at a time: a job and a button press can't collide
+
+# The drop-down follows cloud_providers/: a new provider file shows up here
+# with no edit to this file. Built once, when the feature loads (cloud_backup
+# is stdlib-only, so this stays light in every macenc process).
+_PROVIDER_OPTIONS = [[provider_id, cloud_backup.PROVIDERS[provider_id].title]
+                     for provider_id in cloud_backup.provider_ids()]
 
 
 def _cfg():
@@ -59,9 +66,8 @@ def validate(section, cfg):
     if section.get("provider") not in cloud_backup.provider_ids():
         raise ValueError("Pick a cloud backup service from the drop-down.")
     if not _effective_client_id(section):
-        raise ValueError("Cloud backup: no client ID yet. Paste your own \"TV and Limited Input device\" "
-                         "client ID (Google Cloud Console → APIs & Services → Credentials), "
-                         "or ask the maintainer to set the built-in one.")
+        raise ValueError("Cloud backup: no client ID yet for this service. Paste your own client ID "
+                         "from the service's developer console, or ask the maintainer to set the built-in one.")
 
 
 # --------------------------------------------------------------- web routes --
@@ -221,12 +227,11 @@ FEATURE = Feature(
          "on": "On: one backup a night, at the local backup's time, plus Upload now below.",
          "off": "Off: nothing is uploaded. The local backup is unaffected."},
         {"key": "provider", "type": "select", "label": "Cloud backup service",
-         "options": [["google", "Google Drive"]],
-         "help": "More services can be added in cloud_backup.py (PROVIDERS); only services that can upload are listed."},
+         "options": _PROVIDER_OPTIONS,
+         "help": "One file per service in cloud_providers/ (see that folder's README); only services that can upload are listed."},
         {"key": "client_id", "type": "text", "label": "Client ID (optional)",
-         "help": "Leave empty to use macenc's built-in one. To use your own: Google Cloud Console → APIs & "
-                 "Services → Credentials → Create credentials → OAuth client ID → "
-                 "\"TV and Limited Input device\". No secret or redirect URI is needed for this kind."},
+         "help": "Leave empty to use the service's built-in one. To use your own, create a public "
+                 "(device) client in the service's developer console: no secret or redirect URI is needed."},
         {"key": "keep", "type": "int", "min": 1, "max": 365, "label": "Cloud backups to keep",
          "help": "Older uploaded backups are removed once the upload finishes."},
     ],

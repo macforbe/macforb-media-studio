@@ -2,13 +2,14 @@
 """Upload a backup file to a cloud backup service (standard library only).
 
 Reusable on purpose: this file has no macenc imports. Copy it into another
-Python web app and give it a client id / client secret, a redirect URI and a
-place to keep tokens (a TokenStore). The host app supplies the backup file;
-this module does the OAuth 2.0 handshake (with PKCE) and the upload.
+Python web app (with the cloud_providers/ folder beside it) and give it a
+client id, a place to keep tokens (a TokenStore) and the backup file; this
+module does the OAuth 2.0 handshake (with PKCE) and the upload.
 
-Providers live in PROVIDERS, one class each. Google Drive is the first one;
-add a service by adding a class with the same upload_file() shape and
-registering it there -- the host app's drop-down then offers it too.
+Providers are one file each in cloud_providers/ (see that folder's README):
+drop a new file in there and it is discovered at start-up -- no registry to
+edit, no reading of this file needed to add a service. Google Drive is the
+first one.
 
 Security notes:
   * Request only the narrowest scope the service offers. Google Drive uses
@@ -288,55 +289,51 @@ class CloudProvider:
 
 
 
-class GoogleDriveProvider(CloudProvider):
-    """Google Drive, using only the drive.file scope (files this app creates)."""
-
-    id = "google"
-    title = "Google Drive"
-    token_url = "https://oauth2.googleapis.com/token"
-    device_code_url = "https://oauth2.googleapis.com/device/code"   # public "TV and Limited Input device" client
-    scopes = ("https://www.googleapis.com/auth/drive.file",)
-    _upload_url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
-    _files_url = "https://www.googleapis.com/drive/v3/files"
-
-    def upload_file(self, path, name, credentials, keep, name_prefix, client_id="", client_secret="",
-                     token_store=None):
-        credentials = self.fresh_credentials(credentials, client_id, client_secret, token_store)
-        headers = {"Authorization": f"Bearer {credentials['access_token']}"}
-        boundary = secrets.token_hex(16)
-        metadata = json.dumps({"name": name, "mimeType": "application/x-gzip"}).encode()
-        with open(path, "rb") as file_handle:
-            content = file_handle.read()          # backups are a few MB; one request is fine
-        body = b"\r\n".join([
-            f"--{boundary}".encode(), b"Content-Type: application/json; charset=UTF-8", b"", metadata,
-            f"--{boundary}".encode(), b"Content-Type: application/x-gzip", b"", content,
-            f"--{boundary}--".encode(), b"",
-        ])
-        uploaded = _http_json("POST", self._upload_url, data=body, timeout=300, headers={
-            **headers, "Content-Type": f"multipart/related; boundary={boundary}"})
-        if not uploaded.get("id"):
-            raise CloudBackupError("Google Drive did not confirm the upload.")
-        pruned = 0
-        if keep:
-            query = urllib.parse.urlencode({
-                "q": f"name contains '{name_prefix}' and trashed=false",
-                "orderBy": "createdTime desc", "pageSize": "100",
-                "fields": "files(id,name,createdTime)"})
-            for old in _http_json("GET", f"{self._files_url}?{query}", headers=headers).get("files", [])[keep:]:
-                _http_json("DELETE", f"{self._files_url}/{old['id']}", headers=headers)
-                pruned += 1
-        return {"id": uploaded["id"], "name": name, "pruned": pruned}
+# ------------------------------------------------------------- providers --
+# Providers are files, not code in this file: one *.py per service in
+# cloud_providers/ next to this module, each defining PROVIDER (a
+# CloudProvider) and optionally BUILTIN_CLIENT_ID. load_providers() rebuilds
+# PROVIDERS and BUILTIN_CLIENT_IDS from that folder; a file that fails to load
+# or repeats an id is recorded in PROVIDER_ERRORS and skipped, so one bad
+# provider never stops the app. Files starting with "_" are ignored.
+PROVIDERS = {}
+BUILTIN_CLIENT_IDS = {}
+PROVIDER_ERRORS = []
 
 
-# Add a service here (and it appears in the host app's drop-down at once).
-PROVIDERS = {"google": GoogleDriveProvider()}
-
-# Shared client IDs for public (device / desktop) clients: only an identifier,
-# safe to ship -- there is no secret to leak. Set one once, by the app's
-# maintainer, from the provider's developer console (Google: a "TV and
-# Limited Input device" client in a project with the Drive API enabled and
-# the consent screen published). Users can still paste their own ID instead.
-BUILTIN_CLIENT_IDS = {"google": ""}
+def load_providers(folder=None):
+    """(Re)discover providers from `folder` (default: cloud_providers/ beside this file)."""
+    import importlib.util
+    import sys
+    global PROVIDERS, BUILTIN_CLIENT_IDS, PROVIDER_ERRORS
+    folder = Path(folder) if folder else Path(__file__).resolve().parent / "cloud_providers"
+    providers, builtin_ids, errors = {}, {}, []
+    for path in sorted(folder.glob("*.py")) if folder.is_dir() else []:
+        if path.name.startswith("_"):
+            continue
+        module_name = f"cloud_provider_{path.stem}"
+        try:
+            spec = importlib.util.spec_from_file_location(module_name, path)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[module_name] = module        # like a normal import, so providers can find cloud_backup again
+            try:
+                spec.loader.exec_module(module)
+            except BaseException:
+                sys.modules.pop(module_name, None)
+                raise
+            provider = module.PROVIDER
+            if not isinstance(provider, CloudProvider) or not provider.id or not provider.title:
+                raise ValueError(f"{path.name} does not define a PROVIDER with an id and a title")
+            if provider.id in providers:
+                errors.append(f"{path.name}: duplicate provider id {provider.id!r}, first file wins")
+                continue
+            providers[provider.id] = provider
+            if getattr(module, "BUILTIN_CLIENT_ID", ""):
+                builtin_ids[provider.id] = module.BUILTIN_CLIENT_ID
+        except Exception as error:                     # one bad provider never stops macenc
+            errors.append(f"{path.name}: {type(error).__name__}: {error}")
+    PROVIDERS, BUILTIN_CLIENT_IDS, PROVIDER_ERRORS = providers, builtin_ids, errors
+    return PROVIDERS
 
 
 def get_provider(provider_id):
@@ -411,4 +408,7 @@ def upload_backup(provider_id, path, name, client_id, client_secret="", token_st
     return get_provider(provider_id).upload_file(
         path, name, tokens, keep, name_prefix,
         client_id=client_id, client_secret=client_secret, token_store=token_store)
+
+
+load_providers()   # discover cloud_providers/ next to this file, once, at import
 

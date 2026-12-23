@@ -13,6 +13,8 @@ FILES=(README.md LICENSE CHANGELOG.md AGENTS.md install.sh uninstall.sh make-rel
        systemd/media-encode-scan.service.in systemd/media-encode-scan.timer.in)
 # features/ and web/features/ go in whole (one file per feature, see features/README.md), never backups
 while IFS= read -r f; do FILES+=("$f"); done < <(cd "$APP" && ls -1 features/*.py features/README.md web/features/*.html web/features/*.js web/features/*.css 2>/dev/null)
+# cloud_providers/ goes in whole too (one file per cloud service, see cloud_providers/README.md)
+while IFS= read -r f; do FILES+=("$f"); done < <(cd "$APP" && ls -1 cloud_providers/*.py cloud_providers/README.md 2>/dev/null)
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/macenc"
 for f in "${FILES[@]}"; do install -D -m "$(stat -c %a "$APP/$f")" "$APP/$f" "$STAGE/macenc/$f"; done

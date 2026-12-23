@@ -2,6 +2,17 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.58.0 – 2026-12-23
+- **Cloud providers are now drop-in files.** Each service lives in its own
+  file in `cloud_providers/` (Google Drive moved out of `cloud_backup.py`
+  into `cloud_providers/google.py`), and `cloud_backup.py` discovers them at
+  start-up. Adding a future service (Dropbox, OneDrive, …) means copying
+  `cloud_providers/_template.py`, filling in its endpoints and
+  `upload_file()`, and dropping it in — the Settings drop-down, Connect,
+  nightly upload and keep-count follow automatically, with no edits to
+  `cloud_backup.py` or the feature. A provider file that fails to load is
+  skipped instead of stopping macenc.
+
 ## 1.57.0 – 2026-12-23
 - **Cloud backup is now one click.** Connect uses Google's device flow: it
   shows a short code, you type it in at google.com/device, and macenc checks
