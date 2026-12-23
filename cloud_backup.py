@@ -13,13 +13,15 @@ registering it there -- the host app's drop-down then offers it too.
 Security notes:
   * Request only the narrowest scope the service offers. Google Drive uses
     "drive.file" (files this app creates only), never full Drive access.
-  * Tokens and the pending OAuth state live in one JSON file, mode 600,
+  * Google uses the device flow (a "TV and Limited Input device" client):
+    a public client, so there is no client secret and no redirect URI to
+    register -- the user enters a short code on the provider's own page and
+    the app polls for tokens. A shared client ID is safe to ship (it is only
+    an identifier); see BUILTIN_CLIENT_IDS below.
+  * Tokens and the pending device login live in one JSON file, mode 600,
     and are never sent to a browser or put in a backup archive.
-  * The state is random, single-use and expires after 10 minutes; the callback
-    must be a state-checked route (the session cookie cannot be sent back
-    across a provider redirect, so the state is the check).
-  * HTTPS is required for the redirect URI except http://127.0.0.1 or
-    http://localhost (providers block plain http on real addresses).
+  * The pending login is single-use and expires when the provider's code
+    expires; a new Connect request replaces it.
 
 No pip packages: urllib only, so apps that stay stdlib-only can use it.
 """
@@ -66,6 +68,31 @@ def _http_json(method, url, data=None, headers=None, timeout=60):
         except (ValueError, AttributeError):
             pass
         raise CloudBackupError(f"The service answered {error.code}" + (f": {detail}" if detail else "")) from None
+    except urllib.error.URLError as error:
+        raise CloudBackupError(f"Could not reach the service: {error.reason}") from None
+    if not body:
+        return {}
+    try:
+        return json.loads(body)
+    except ValueError:
+        raise CloudBackupError("The service sent a reply that is not JSON.") from None
+
+
+def _post_form(url, form, timeout=60):
+    """POST a form and return the parsed JSON reply, even for error replies.
+
+    Device-flow polling needs the error code (authorization_pending,
+    slow_down, expired_token) instead of an exception, so this helper returns
+    whatever JSON came back. Network failures still raise CloudBackupError.
+    """
+    request = urllib.request.Request(
+        url, data=urllib.parse.urlencode(form).encode(), method="POST",
+        headers={"Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read()
+    except urllib.error.HTTPError as error:
+        body = error.read()
     except urllib.error.URLError as error:
         raise CloudBackupError(f"Could not reach the service: {error.reason}") from None
     if not body:
@@ -125,16 +152,16 @@ class TokenStore:
         else:
             self.path.unlink(missing_ok=True)
 
-    def save_pending(self, state, code_verifier, expires):
-        """Remember one in-progress login (state + PKCE verifier) for 10 minutes."""
+    def save_pending(self, pending):
+        """Remember one in-progress login (a dict, with an "expires" time)."""
         data = self._read()
-        data["pending"] = {"state": state, "code_verifier": code_verifier, "expires": expires}
+        data["pending"] = pending
         self._write(data)
 
     def load_pending(self):
         """The pending login, or None if there is none or it has expired."""
         pending = self._read().get("pending")
-        if not isinstance(pending, dict) or not pending.get("state"):
+        if not isinstance(pending, dict) or not pending:
             return None
         if pending.get("expires", 0) <= time.time():
             self.clear_pending()
@@ -174,7 +201,11 @@ class CloudProvider:
         return self.auth_url + "?" + urllib.parse.urlencode(params)
 
     def _token_request(self, form):
-        """Trade a code or a refresh token for (fresh) tokens."""
+        """Trade a code or a refresh token for (fresh) tokens.
+
+        The client secret is sent only when one is given: public clients
+        (device / desktop flows) have none, and sending an empty one is rejected.
+        """
         answer = _http_json("POST", self.token_url,
                             data=urllib.parse.urlencode(form).encode(),
                             headers={"Content-Type": "application/x-www-form-urlencoded"})
@@ -184,6 +215,45 @@ class CloudProvider:
         tokens["expiry"] = time.time() + int(answer.get("expires_in") or 3600)
         return tokens
 
+    # ------------------------------------------------------- device flow --
+    device_code_url = ""   # POST here to ask for a user code (device flow only)
+
+    def request_device_code(self, client_id):
+        """Ask the provider for a code the user types in on its own page."""
+        if not self.device_code_url:
+            raise CloudBackupError(f"{self.title} does not support the device flow.")
+        answer = _post_form(self.device_code_url, {"client_id": client_id, "scope": " ".join(self.scopes)})
+        if answer.get("error") or not answer.get("device_code"):
+            raise CloudBackupError(answer.get("error_description") or answer.get("error")
+                                  or "The service did not give back a sign-in code.")
+        return answer
+
+    def poll_device_token(self, device_code, client_id):
+        """One poll for tokens after the user entered the code.
+
+        Returns (tokens, slow_down): tokens is None while the user has not
+        finished yet. Raises CloudBackupError when the code expired or the
+        user refused.
+        """
+        answer = _post_form(self.token_url, {
+            "client_id": client_id,
+            "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+            "device_code": device_code})
+        if answer.get("access_token"):
+            tokens = dict(answer)
+            tokens["expiry"] = time.time() + int(answer.get("expires_in") or 3600)
+            return tokens, False
+        error = answer.get("error") or ""
+        if error == "slow_down":
+            return None, True
+        if error in ("authorization_pending", "expired_token_wait", ""):
+            return None, False
+        if error == "expired_token":
+            raise CloudBackupError("The sign-in code expired. Click Connect again for a fresh one.")
+        if error == "access_denied":
+            raise CloudBackupError("The sign-in was refused on Google's page. Click Connect again if you want to try.")
+        raise CloudBackupError(answer.get("error_description") or error or "The service did not give back tokens.")
+
     def exchange_code(self, code, code_verifier, redirect_uri, client_id, client_secret):
         """Turn the one-time code from the consent screen into tokens."""
         return self._token_request({
@@ -192,18 +262,18 @@ class CloudProvider:
             "client_id": client_id, "client_secret": client_secret,
         })
 
-    def refresh(self, refresh_token, client_id, client_secret):
-        """Ask for a fresh access token using the saved refresh token."""
-        return self._token_request({
-            "grant_type": "refresh_token", "refresh_token": refresh_token,
-            "client_id": client_id, "client_secret": client_secret,
-        })
+    def refresh(self, refresh_token, client_id, client_secret=""):
+        """Ask for a fresh access token using the saved refresh token (no secret for public clients)."""
+        form = {"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": client_id}
+        if client_secret:
+            form["client_secret"] = client_secret
+        return self._token_request(form)
 
-    def fresh_credentials(self, tokens, client_id, client_secret, token_store=None):
+    def fresh_credentials(self, tokens, client_id, client_secret="", token_store=None):
         """Tokens that are still valid, refreshing them if they are about to expire."""
         if tokens.get("expiry", 0) - 60 > time.time():
             return tokens
-        if not (tokens.get("refresh_token") and client_id and client_secret):
+        if not (tokens.get("refresh_token") and client_id):
             raise CloudBackupError("The connection has expired: connect again from Settings.")
         refreshed = self.refresh(tokens["refresh_token"], client_id, client_secret)
         refreshed.setdefault("refresh_token", tokens["refresh_token"])   # some services omit it on refresh
@@ -223,11 +293,9 @@ class GoogleDriveProvider(CloudProvider):
 
     id = "google"
     title = "Google Drive"
-    auth_url = "https://accounts.google.com/o/oauth2/v2/auth"
     token_url = "https://oauth2.googleapis.com/token"
+    device_code_url = "https://oauth2.googleapis.com/device/code"   # public "TV and Limited Input device" client
     scopes = ("https://www.googleapis.com/auth/drive.file",)
-    extra_auth_params = {"access_type": "offline", "prompt": "consent",
-                         "include_granted_scopes": "true"}
     _upload_url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
     _files_url = "https://www.googleapis.com/drive/v3/files"
 
@@ -263,6 +331,13 @@ class GoogleDriveProvider(CloudProvider):
 # Add a service here (and it appears in the host app's drop-down at once).
 PROVIDERS = {"google": GoogleDriveProvider()}
 
+# Shared client IDs for public (device / desktop) clients: only an identifier,
+# safe to ship -- there is no secret to leak. Set one once, by the app's
+# maintainer, from the provider's developer console (Google: a "TV and
+# Limited Input device" client in a project with the Drive API enabled and
+# the consent screen published). Users can still paste their own ID instead.
+BUILTIN_CLIENT_IDS = {"google": ""}
+
 
 def get_provider(provider_id):
     """The provider for an id from the drop-down, or a plain-English error."""
@@ -278,34 +353,58 @@ def provider_ids():
 
 
 # ------------------------------------------------------------- the flow --
-def begin_authorization(provider_id, client_id, redirect_uri, token_store):
-    """Start a login: remember a fresh state + PKCE verifier, return the URL to visit."""
+def begin_device_authorization(provider_id, client_id, token_store):
+    """Start a device login: ask the provider for a code, remember it, and
+    return what the user needs to type it in (verification URL + user code)."""
     if not (client_id or "").strip():
-        raise CloudBackupError("Enter the client ID first (from the provider's developer console).")
-    if not (redirect_uri or "").strip():
-        raise CloudBackupError("Enter the redirect URI first (it must match the provider's console exactly).")
-    state = secrets.token_urlsafe(32)
-    code_verifier, code_challenge = pkce_pair()
-    token_store.save_pending(state, code_verifier, time.time() + 600)
-    return get_provider(provider_id).authorization_url(state, code_challenge, redirect_uri, client_id)
+        raise CloudBackupError("No client ID yet: the app's built-in one isn't set, so enter your own "
+                               "(a \"TV and Limited Input device\" client from the provider's console).")
+    answer = get_provider(provider_id).request_device_code(client_id)
+    pending = {
+        "kind": "device", "client_id": client_id,
+        "device_code": answer.get("device_code", ""), "user_code": answer.get("user_code", ""),
+        "verification_url": answer.get("verification_url", ""),
+        "verification_url_complete": answer.get("verification_url_complete", ""),
+        "expires": time.time() + int(answer.get("expires_in") or 900),
+        "interval": max(1, int(answer.get("interval") or 5)), "poll_after": 0,
+    }
+    token_store.save_pending(pending)   # one login at a time: a new Connect replaces the old one
+    return {"verification_url": pending["verification_url"],
+            "verification_url_complete": pending["verification_url_complete"],
+            "user_code": pending["user_code"], "expires_in": int(answer.get("expires_in") or 900),
+            "interval": pending["interval"]}
 
 
-def complete_authorization(provider_id, client_id, client_secret, redirect_uri, code, state, token_store):
-    """Finish a login at the callback: check the state, trade the code, save the tokens."""
+def poll_device_authorization(provider_id, token_store):
+    """One poll for a pending device login: "connected" once the user finished
+    on the provider's page, "pending" while they are still typing, None when
+    there is no login in progress. Raises CloudBackupError if the code
+    expired or was refused (the pending login is cleared either way)."""
     pending = token_store.load_pending()
-    token_store.clear_pending()                     # single use, right or wrong
-    if not pending or not state or not secrets.compare_digest(state, pending["state"]):
-        raise CloudBackupError("The login link was not recognised (it may have expired: try connecting again).")
-    if not code:
-        raise CloudBackupError("The service did not send a login code.")
-    tokens = get_provider(provider_id).exchange_code(
-        code, pending["code_verifier"], redirect_uri, client_id, client_secret)
+    if not pending or pending.get("kind") != "device" or not pending.get("device_code"):
+        return None
+    if pending.get("poll_after", 0) > time.time():
+        return "pending"
+    try:
+        tokens, slow_down = get_provider(provider_id).poll_device_token(pending["device_code"],
+                                                                        pending.get("client_id", ""))
+    except CloudBackupError:
+        token_store.clear_pending()
+        raise
+    if not tokens:
+        pending["poll_after"] = time.time() + (pending["interval"] + 5 if slow_down else pending["interval"])
+        token_store.save_pending(pending)
+        return "pending"
     token_store.save_tokens(tokens)
-    return tokens
+    token_store.clear_pending()
+    return "connected"
 
 
-def upload_backup(provider_id, path, name, client_id, client_secret, token_store, keep, name_prefix):
+def upload_backup(provider_id, path, name, client_id, client_secret="", token_store=None, keep=14,
+                  name_prefix=""):
     """Upload one file to the connected service, keeping only the newest `keep` copies."""
+    if token_store is None:
+        raise CloudBackupError("No token store given: connect first from Settings.")
     tokens = token_store.load_tokens()
     if not tokens or not tokens.get("refresh_token"):
         raise CloudBackupError("Not connected yet: use the Connect button in Settings first.")

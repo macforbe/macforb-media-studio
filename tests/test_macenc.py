@@ -367,33 +367,59 @@ class TestCloudBackup(MacencTest):
         self.assertEqual(store.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(store.load_tokens()["access_token"], "tok")
 
-    def test_begin_authorization_url_has_pkce_and_drive_file_scope(self):
-        url = self.cb.begin_authorization("google", "client-1",
-                                          "https://encode.example/api/cloud-backup/callback", self._store())
-        query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
+    def test_begin_device_authorization_saves_pending_and_returns_code(self):
+        answer = {"device_code": "dev-1", "user_code": "ABCD-1234",
+                  "verification_url": "https://google.com/device",
+                  "verification_url_complete": "https://google.com/device?code=ABCD-1234",
+                  "expires_in": 900, "interval": 5}
+        with unittest.mock.patch.object(self.cb, "_post_form", return_value=answer) as post:
+            result = self.cb.begin_device_authorization("google", "client-1", self._store())
+        self.assertEqual(post.call_args[0][0], "https://oauth2.googleapis.com/device/code")
+        self.assertEqual(result["user_code"], "ABCD-1234")
         pending = self._store().load_pending()
-        expected = self.cb._base64_url(__import__("hashlib").sha256(pending["code_verifier"].encode()).digest())
-        self.assertEqual(query["scope"], "https://www.googleapis.com/auth/drive.file")
-        self.assertEqual((query["access_type"], query["code_challenge_method"], query["code_challenge"]),
-                         ("offline", "S256", expected))
-        self.assertEqual(query["state"], pending["state"])
+        self.assertEqual((pending["kind"], pending["device_code"], pending["client_id"]),
+                         ("device", "dev-1", "client-1"))
 
-    def test_complete_rejects_wrong_state_and_clears_pending(self):
-        store = self._store()
-        store.save_pending("right-state", "verifier", time.time() + 600)
+    def test_begin_device_authorization_needs_a_client_id(self):
         with self.assertRaises(self.cb.CloudBackupError):
-            self.cb.complete_authorization("google", "id", "secret",
-                                            "https://example/api", "code", "wrong-state", store)
+            self.cb.begin_device_authorization("google", "", self._store())
+
+    def test_poll_device_pending_then_connected(self):
+        store = self._store()
+        store.save_pending({"kind": "device", "client_id": "client-1", "device_code": "dev-1",
+                            "expires": time.time() + 900, "interval": 5, "poll_after": 0})
+        replies = [{"error": "authorization_pending"},
+                   {"access_token": "tok", "refresh_token": "ref", "expires_in": 3600}]
+        with unittest.mock.patch.object(self.cb, "_post_form", side_effect=replies):
+            self.assertEqual(self.cb.poll_device_authorization("google", store), "pending")
+            self.assertIsNotNone(store.load_pending())
+            # the second poll is inside the interval, so it must not ask again
+            self.assertEqual(self.cb.poll_device_authorization("google", store), "pending")
+        # past the interval, the next poll connects and clears the pending login
+        pending = store.load_pending()
+        pending["poll_after"] = 0
+        store.save_pending(pending)
+        with unittest.mock.patch.object(self.cb, "_post_form", side_effect=[replies[1]]):
+            self.assertEqual(self.cb.poll_device_authorization("google", store), "connected")
+        self.assertEqual(store.load_tokens()["access_token"], "tok")
         self.assertIsNone(store.load_pending())
 
-    def test_complete_saves_tokens_on_success(self):
+    def test_poll_device_expired_clears_pending(self):
         store = self._store()
-        store.save_pending("state-1", "verifier-1", time.time() + 600)
-        with unittest.mock.patch.object(self.cb.PROVIDERS["google"], "exchange_code",
-                                         return_value={"access_token": "tok", "refresh_token": "ref"}) as trade:
-            self.cb.complete_authorization("google", "id", "secret", "https://example/api", "code-1", "state-1", store)
-        trade.assert_called_once()
-        self.assertEqual(store.load_tokens()["access_token"], "tok")
+        store.save_pending({"kind": "device", "client_id": "client-1", "device_code": "dev-1",
+                            "expires": time.time() + 900, "interval": 5, "poll_after": 0})
+        with unittest.mock.patch.object(self.cb, "_post_form", return_value={"error": "expired_token"}):
+            with self.assertRaises(self.cb.CloudBackupError):
+                self.cb.poll_device_authorization("google", store)
+        self.assertIsNone(store.load_pending())
+
+    def test_refresh_sends_no_secret_for_a_public_client(self):
+        with unittest.mock.patch.object(self.cb, "_http_json", return_value={"access_token": "new"}) as http:
+            tokens = self.cb.PROVIDERS["google"].refresh("ref-1", "client-1")
+        sent = http.call_args[1]["data"]
+        self.assertNotIn(b"client_secret", sent)
+        self.assertIn(b"client_id=client-1", sent)
+        self.assertEqual(tokens["access_token"], "new")
 
     def test_google_upload_prunes_older_copies(self):
         calls = []
@@ -423,41 +449,39 @@ class TestCloudBackup(MacencTest):
     def test_feature_is_registered(self):
         feature = self.feature.FEATURE
         self.assertEqual(feature.name, "cloud_backup")
-        self.assertIn("/api/cloud-backup/connect", feature.get)
-        self.assertIn("/api/cloud-backup/callback", feature.public_get)
+        self.assertIn("/api/cloud-backup", feature.get)
+        self.assertIn("/api/cloud-backup/connect", feature.post)
         self.assertIn("/api/cloud-backup/upload", feature.post)
-        self.assertEqual(feature.jobs[0]["name"], "nightly")
+        self.assertEqual(feature.public_get, {})   # device flow: no callback route at all
+        self.assertEqual([job["name"] for job in feature.jobs], ["connect", "nightly"])
 
-    def test_validate_needs_client_and_https_redirect(self):
-        base = {"enabled": True, "provider": "google", "client_id": "", "client_secret": "", "redirect_uri": ""}
+    def test_validate_needs_only_a_client_id(self):
         with self.assertRaises(ValueError):
-            self.feature.validate(base, {})
-        with self.assertRaises(ValueError):
-            self.feature.validate({**base, "client_id": "id", "client_secret": "s",
-                                   "redirect_uri": "http://192.168.1.36/api/cloud-backup/callback"}, {})
-        self.feature.validate({**base, "client_id": "id", "client_secret": "s",
-                              "redirect_uri": "https://encode.macforbe.com/api/cloud-backup/callback"}, {})
+            self.feature.validate({"enabled": True, "provider": "google", "client_id": ""}, {})
+        # a client ID alone is enough now: no secret, no redirect URI
+        self.feature.validate({"enabled": True, "provider": "google", "client_id": "client-1"}, {})
         self.feature.validate({"enabled": False}, {})
 
-    def test_connect_returns_302_and_stores_pending(self):
+    def test_post_connect_returns_the_device_code(self):
         (core.DATA / "config.json").write_text(json.dumps({
-            "cloud_backup": {"enabled": True, "provider": "google", "client_id": "client-1",
-                             "client_secret": "secret-1",
-                             "redirect_uri": "https://encode.macforbe.com/api/cloud-backup/callback"}}))
-        code, body = self.feature.api_connect({})
-        self.assertEqual(code, 302)
-        self.assertTrue(body.headers[0][1].startswith("https://accounts.google.com/"))
-        self.assertIsNotNone(self._store().load_pending())
+            "cloud_backup": {"enabled": True, "provider": "google", "client_id": "client-1"}}))
+        with unittest.mock.patch.object(self.cb, "begin_device_authorization",
+                                         return_value={"user_code": "ABCD-1234"}) as begin:
+            result = self.feature.post_connect({})
+        begin.assert_called_once()
+        self.assertEqual(result["user_code"], "ABCD-1234")
 
-    def test_callback_rejects_bad_state_without_login(self):
-        code, body = self.feature.api_callback({"state": ["nope"]}, False, {})
-        self.assertEqual(code, 200)   # public route: no session cookie survives the provider redirect
-        self.assertIn(b"failed", body.body)
+    def test_post_connect_without_any_client_id_is_a_plain_error(self):
+        with self.assertRaises(ValueError):
+            self.feature.post_connect({})   # no built-in ID set, none pasted in this test's config
 
-    def test_callback_redirects_home_on_success(self):
-        with unittest.mock.patch.object(self.cb, "complete_authorization", return_value={"access_token": "tok"}):
-            code, body = self.feature.api_callback({"code": ["c"], "state": ["s"]}, False, {})
-        self.assertEqual((code, body.headers[0]), (302, ("Location", "/")))
+    def test_poll_pending_connect_marks_connected(self):
+        self._store().clear_tokens()   # earlier tests in this shared test data folder saved some
+        with unittest.mock.patch.object(self.cb, "poll_device_authorization", return_value="connected") as poll:
+            self.feature.poll_pending_connect()
+        poll.assert_called_once()
+        with core.db() as con:
+            self.assertTrue(float(core.meta_get(con, "cloud_connected_at")) > 0)
 
     def test_upload_and_scheduled_upload_do_nothing_when_off(self):
         with self.assertRaises(ValueError):

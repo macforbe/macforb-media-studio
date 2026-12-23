@@ -2,6 +2,17 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.57.0 – 2026-12-23
+- **Cloud backup is now one click.** Connect uses Google's device flow: it
+  shows a short code, you type it in at google.com/device, and macenc checks
+  every 30 seconds until it's connected. No redirect, no callback, and no
+  client secret or redirect URI any more: a "TV and Limited Input device"
+  client is a public client, so only a client ID is needed (the built-in one
+  when set, or paste your own). The old web-server login and its
+  client-secret / redirect-URI fields are gone. The Google project behind
+  the built-in ID still has to be created once by the maintainer (Drive API
+  enabled, consent screen published); until then, paste your own client ID.
+
 ## 1.56.0 – 2026-12-23
 - **Cloud backup.** Settings → General → Cloud backup adds a service drop-down
   (Google Drive first), its own on/off switch beside the local backup, and
