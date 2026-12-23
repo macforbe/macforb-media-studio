@@ -2,6 +2,9 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.54.2 – 2026-12-22
+- Developer docs are now one short file, `AGENTS.md`, instead of the `docs/` folder. No change to the app.
+
 ## 1.54.1 – 2026-12-22
 - Fix: the dashboard's "Watch folder missing or empty (drive not mounted?)" warning
   flagged healthy folders. `full_rescan()` only walks video files, so music folders
