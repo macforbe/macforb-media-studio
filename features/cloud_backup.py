@@ -6,12 +6,14 @@ one backup a night at the local backup's time (creating a throwaway archive
 first when local backups are off, so nothing extra is left on disk), and
 "Upload now" sends a fresh one at once.
 
-Connecting is one click: the device flow. Connect asks Google for a short
-code, the user types it in on Google's own page (google.com/device), and a
-background job polls until Google says it's done. No redirect, no callback,
-no client secret, no redirect URI to register -- a "TV and Limited Input
-device" client is a public client, so only a client ID is needed (the
-built-in one in cloud_backup.py, or the user's own, pasted in below).
+Connecting is the familiar one: Connect takes the browser to Google's
+sign-in page, and Google sends it back to /api/cloud-backup/callback, where
+the code is traded for tokens and the card shows Connected. That needs a
+"Web application" OAuth client (client ID + client secret + the redirect URI
+registered in the Google Cloud Console); the setup steps show in the card
+until it is set. The callback is a public route on purpose: the session
+cookie is SameSite=Strict, so it does not survive the cross-site redirect --
+the single-use 10-minute state stored by Connect is the check instead.
 
 The OAuth 2.0 / upload work lives in cloud_backup.py (standard library only,
 no macenc imports, so other apps can reuse it). This file only connects it to
@@ -57,17 +59,43 @@ def _effective_client_id(section):
     return (section.get("client_id") or "").strip() or cloud_backup.BUILTIN_CLIENT_IDS.get(section.get("provider", "google"), "")
 
 
+def _configured(section):
+    """True when the client ID, secret and redirect URI are all in place."""
+    return bool(_effective_client_id(section) and (section.get("client_secret") or "").strip()
+                and (section.get("redirect_uri") or "").strip())
+
+
+def _redirect(location):
+    """A 302 answer for a feature GET route (web/macenc_web.py handles tuples)."""
+    import macenc_features as features
+    return 302, features.Raw(b"", "text/plain", [("Location", location)])
+
+
 # --------------------------------------------------------------- settings --
 def validate(section, cfg):
-    """Refuse to switch cloud backup on until a client ID exists (built-in or pasted)."""
+    """Refuse to switch cloud backup on before the Google client is set up."""
     if not section.get("enabled"):
         return
     import cloud_backup
     if section.get("provider") not in cloud_backup.provider_ids():
         raise ValueError("Pick a cloud backup service from the drop-down.")
     if not _effective_client_id(section):
-        raise ValueError("Cloud backup: no client ID yet for this service. Paste your own client ID "
-                         "from the service's developer console, or ask the maintainer to set the built-in one.")
+        raise ValueError("Cloud backup: enter the client ID from the Google Cloud Console first.")
+    if not (section.get("client_secret") or "").strip():
+        raise ValueError("Cloud backup: enter the client secret from the Google Cloud Console first.")
+    redirect_uri = (section.get("redirect_uri") or "").strip()
+    if not redirect_uri:
+        raise ValueError("Cloud backup: enter the redirect URI (it must match the Google Cloud Console exactly).")
+    parsed = _parse(redirect_uri)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Cloud backup: the redirect URI must start with https:// (http:// only for 127.0.0.1 / localhost).")
+    if parsed.scheme == "http" and parsed.hostname not in ("127.0.0.1", "localhost"):
+        raise ValueError("Cloud backup: Google only allows plain http:// to 127.0.0.1 or localhost; use https:// everywhere else.")
+
+
+def _parse(url):
+    import urllib.parse
+    return urllib.parse.urlparse(url)
 
 
 # --------------------------------------------------------------- web routes --
@@ -87,7 +115,7 @@ def api_status(query):
                           for provider_id in cloud_backup.provider_ids()],
             "provider": section.get("provider", "google"), "enabled": bool(section.get("enabled")),
             "connected": bool(store.load_tokens()), "client_id_set": bool(_effective_client_id(section)),
-            "setup": setup,
+            "configured": _configured(section), "setup": setup,
             "pending": ({"verification_url": pending.get("verification_url", ""),
                         "verification_url_complete": pending.get("verification_url_complete", ""),
                         "user_code": pending.get("user_code", "")}
@@ -95,38 +123,44 @@ def api_status(query):
             "last": float(last) if last else None, "last_file": last_file or ""}
 
 
-def post_connect(body):
-    """POST /api/cloud-backup/connect -> a sign-in code to type in on Google's page.
-
-    The background poll_pending_connect job finishes the login; no redirect or
-    callback is involved, so the session cookie never has to cross sites.
-    """
+def api_connect(query):
+    """GET /api/cloud-backup/connect (logged in) -> send the browser to Google's login."""
     import cloud_backup
     section = _settings()
-    if not _effective_client_id(section):
-        raise ValueError("No client ID yet: follow the setup steps in the card, paste the Client ID in, "
-                         "click Save, then click Connect again.")
+    if not _configured(section):
+        raise ValueError("Set up the Google client first: follow the setup steps in the card, paste the "
+                         "Client ID, Client secret and Redirect URI in, click Save, then click Connect again.")
     try:
-        return cloud_backup.begin_device_authorization(section.get("provider", "google"),
-                                                        _effective_client_id(section), _store())
+        url = cloud_backup.begin_authorization(section.get("provider", "google"), _effective_client_id(section),
+                                               section.get("redirect_uri", ""), _store())
     except cloud_backup.CloudBackupError as error:
         raise ValueError(str(error))
+    return _redirect(url)
 
 
-def poll_pending_connect():
-    """Background job (every 30 s): finish a device login once the user has
-    entered the code on Google's page. Never raises."""
+def api_callback(query, logged_in, headers):
+    """PUBLIC GET /api/cloud-backup/callback -> Google sends the user (and a code) back here.
+
+    Public on purpose: the session cookie is SameSite=Strict, so the cross-site
+    redirect from Google does not carry the login. The single-use, 10-minute
+    state stored by api_connect is the check instead.
+    """
     import cloud_backup
+    import macenc_features as features
     import macenc_core as core
-    if _store().load_tokens():
-        return
+    section, store = _settings(), _store()
     try:
-        if cloud_backup.poll_device_authorization(_settings().get("provider", "google"), _store()) == "connected":
-            with core.db() as con:
-                core.meta_set(con, "cloud_connected_at", time.time())
-            core.log_line("Cloud backup connected.")
+        cloud_backup.complete_authorization(
+            section.get("provider", "google"), _effective_client_id(section), section.get("client_secret", ""),
+            section.get("redirect_uri", ""), (query.get("code") or [None])[0],
+            (query.get("state") or [None])[0], store)
     except cloud_backup.CloudBackupError as error:
-        core.log_line(f"Cloud backup sign-in failed: {error}")
+        body = (f"Cloud backup connection failed: {error}. "
+                '<a href="/">Back to macenc</a>').encode()
+        return 200, features.Raw(body, "text/html")
+    with core.db() as con:
+        core.meta_set(con, "cloud_connected_at", time.time())
+    return _redirect("/")
 
 
 
@@ -148,7 +182,8 @@ def _upload_one(cfg, path):
     import macenc_core as core
     section = _settings(cfg)
     result = cloud_backup.upload_backup(section.get("provider", "google"), str(path), path.name,
-                                        _effective_client_id(section), token_store=_store(),
+                                        _effective_client_id(section), section.get("client_secret", ""),
+                                        token_store=_store(),
                                         keep=max(1, int(section.get("keep", 14) or 14)),
                                         name_prefix="macenc-backup-")
     with core.db() as con:
@@ -221,13 +256,12 @@ FEATURE = Feature(
     name="cloud_backup", title="Cloud backup",
     description=("Send the nightly backup to a cloud service, on its own on/off switch "
                 "beside the local backup. Google Drive only asks for drive.file access: "
-                "the app can touch only the backup files it creates. Connecting is one "
-                "click: Connect shows a short code to type in on Google's sign-in page. "
-                "No client secret and no redirect URI -- a public device client needs "
-                "only a client ID, built in or pasted below. Tokens are saved mode 600 "
-                "and never go into a backup archive."),
+                "the app can touch only the backup files it creates. Connect takes you to "
+                "Google to sign in, then brings you back here connected. Tokens are saved "
+                "mode 600 and never go into a backup archive."),
     settings="cloud_backup",
-    defaults={"enabled": False, "provider": "google", "client_id": "", "keep": 14},
+    defaults={"enabled": False, "provider": "google", "client_id": "", "client_secret": "",
+              "redirect_uri": "", "keep": 14},
     fields=[
         {"key": "enabled", "type": "bool", "switch": True,
          "label": "Upload a backup to the cloud every night",
@@ -236,17 +270,20 @@ FEATURE = Feature(
         {"key": "provider", "type": "select", "label": "Cloud backup service",
          "options": _PROVIDER_OPTIONS,
          "help": "One file per service in cloud_providers/ (see that folder's README); only services that can upload are listed."},
-        {"key": "client_id", "type": "text", "label": "Client ID (optional)",
-         "help": "Leave empty to use the service's built-in one. To use your own, create a public "
-                 "(device) client in the service's developer console: no secret or redirect URI is needed."},
+        {"key": "client_id", "type": "text", "label": "Client ID",
+         "help": "Google Cloud Console → APIs & Services → Credentials → your Web application client."},
+        {"key": "client_secret", "type": "secret", "label": "Client secret",
+         "help": "Leave empty to keep the saved one. Never share it."},
+        {"key": "redirect_uri", "type": "url", "label": "Redirect URI",
+         "placeholder": "https://encode.macforbe.com/api/cloud-backup/callback",
+         "help": "Copy this address exactly into the client's Authorized redirect URIs. https:// everywhere except 127.0.0.1 / localhost."},
         {"key": "keep", "type": "int", "min": 1, "max": 365, "label": "Cloud backups to keep",
          "help": "Older uploaded backups are removed once the upload finishes."},
     ],
     settings_page="general", validate=validate,
-    get={"/api/cloud-backup": api_status},
-    post={"/api/cloud-backup/connect": post_connect, "/api/cloud-backup/upload": post_upload,
-          "/api/cloud-backup/disconnect": post_disconnect},
-    jobs=[{"name": "connect", "every": 30, "run": poll_pending_connect},
-          {"name": "nightly", "every": 300, "run": scheduled_upload}],
+    get={"/api/cloud-backup": api_status, "/api/cloud-backup/connect": api_connect},
+    public_get={"/api/cloud-backup/callback": api_callback},
+    post={"/api/cloud-backup/upload": post_upload, "/api/cloud-backup/disconnect": post_disconnect},
+    jobs=[{"name": "nightly", "every": 300, "run": scheduled_upload}],
 )
 

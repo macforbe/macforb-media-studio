@@ -4,20 +4,17 @@
    for it (MutationObserver) and adds one row; ids start with "cbk" so they
    stay unique on the page. */
 (function () {
-  var pollTimer = null;
   function refreshStatus(box) {
     api("/api/cloud-backup").then(function (d) {
       box.textContent = d.connected
         ? "Connected to " + (d.providers.find(function (p) { return p.id === d.provider; }) || {}).title
           + (d.last ? " · last upload: " + new Date(d.last * 1000).toLocaleString() : " · nothing uploaded yet")
-        : d.pending
-          ? "Waiting: enter the code below on Google's sign-in page. macenc checks every 30 seconds."
-          : !d.client_id_set
-            ? "One-time setup needed (about 2 minutes): create a free client ID with the steps below, paste it in Client ID, click Save, then Connect."
-            : "Not connected yet. Click Connect, then enter the code on Google's sign-in page.";
+        : !d.configured
+          ? "One-time setup needed (about 2 minutes): follow the steps below, paste in the Client ID, Client secret and Redirect URI, click Save, then Connect."
+          : "Not connected yet. Click Connect Google Drive — you will be taken to Google to sign in, then brought back here.";
       var setupBox = document.getElementById("cbkSetup");
       if (setupBox) {
-        var showSetup = !d.connected && !d.pending && !d.client_id_set && d.setup;
+        var showSetup = !d.connected && !d.configured && d.setup;
         setupBox.classList.toggle("hidden", !showSetup);
         if (showSetup) {
           setupBox.innerHTML = "";
@@ -32,33 +29,12 @@
           setupBox.appendChild(list);
         }
       }
-      var codeBox = document.getElementById("cbkCode");
-      if (codeBox) {
-        codeBox.classList.toggle("hidden", !d.pending);
-        if (d.pending) {
-          codeBox.innerHTML = "";
-          var link = document.createElement("a");
-          link.href = d.pending.verification_url || "https://google.com/device";
-          link.target = "_blank"; link.rel = "noopener";
-          link.textContent = "Open Google sign-in";
-          var code = document.createElement("b");
-          code.textContent = " " + (d.pending.user_code || "");
-          codeBox.append(link, code);
-        }
-      }
       var connect = document.getElementById("cbkConnect");
-      if (connect) connect.classList.toggle("hidden", d.connected || !!d.pending || !d.client_id_set);
+      if (connect) connect.classList.toggle("hidden", d.connected || !d.configured);
       var disconnect = document.getElementById("cbkDisconnect");
       if (disconnect) disconnect.classList.toggle("hidden", !d.connected);
       var upload = document.getElementById("cbkUpload");
       if (upload) upload.classList.toggle("hidden", !d.connected || !d.enabled);
-      if (!d.connected && d.pending && !pollTimer) {
-        pollTimer = setInterval(function () {
-          api("/api/cloud-backup").then(function (d2) {
-            if (d2.connected) { clearInterval(pollTimer); pollTimer = null; refreshStatus(box); }
-          }).catch(function () {});
-        }, 5000);
-      }
     }).catch(function (e) { box.textContent = e.message; });
   }
 
@@ -72,18 +48,14 @@
     status.id = "cbkStatus";
     status.className = "help";
     status.style.flex = "1 1 100%";
-    var codeBox = document.createElement("div");
-    codeBox.id = "cbkCode";
-    codeBox.className = "help hidden";
-    codeBox.style.flex = "1 1 100%";
     var setupBox = document.createElement("div");
     setupBox.id = "cbkSetup";
     setupBox.className = "help hidden";
     setupBox.style.flex = "1 1 100%";
-    var connect = document.createElement("button");
+    var connect = document.createElement("a");
     connect.id = "cbkConnect";
-    connect.type = "button";
     connect.className = "primary";
+    connect.href = "/api/cloud-backup/connect";
     connect.textContent = "Connect Google Drive";
     var upload = document.createElement("button");
     upload.id = "cbkUpload";
@@ -93,16 +65,9 @@
     disconnect.id = "cbkDisconnect";
     disconnect.type = "button";
     disconnect.textContent = "Disconnect";
-    row.append(status, setupBox, codeBox, connect, upload, disconnect);
+    row.append(status, setupBox, connect, upload, disconnect);
     card.appendChild(row);
     refreshStatus(status);
-    connect.addEventListener("click", function () {
-      connect.disabled = true;
-      api("/api/cloud-backup/connect", {}).then(function (r) {
-        toast("Enter the code shown above on Google's sign-in page.");
-        refreshStatus(status);
-      }).catch(function (e) { toast(e.message); }).finally(function () { connect.disabled = false; });
-    });
     upload.addEventListener("click", function () {
       upload.disabled = true;
       api("/api/cloud-backup/upload", {}).then(function (r) { toast(r.message); refreshStatus(status); })

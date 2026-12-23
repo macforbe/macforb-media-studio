@@ -2,6 +2,15 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.60.0 – 2026-12-23
+- **Cloud backup connects the familiar way again.** Connect takes you to
+  Google's sign-in page, Google sends you back to macenc, and the card shows
+  Connected — like connecting an account anywhere else. This uses a "Web
+  application" OAuth client (client ID + client secret + the redirect URI
+  registered in the Google Cloud Console), so the card shows the setup steps
+  until all three are pasted in. The device-code flow stays in
+  `cloud_backup.py` for providers that use it, but Google no longer uses it.
+
 ## 1.59.0 – 2026-12-23
 - **Cloud backup no longer dead-ends without a client ID.** The Settings
   card now shows the one-time setup steps (with a direct link to the

@@ -1,8 +1,13 @@
-"""Google Drive provider for cloud_backup.py: device flow, drive.file scope only.
+"""Google Drive provider for cloud_backup.py: redirect login, drive.file scope only.
 
 One file per cloud service, in this folder (see README.md here). Nothing else
 in macenc names Google: cloud_backup.py discovers this file, and the Settings
 drop-down, Connect, nightly upload and keep-count all follow from it.
+
+Login is the familiar one: Connect takes the browser to Google's sign-in
+page, and Google sends it back to /api/cloud-backup/callback. That needs a
+"Web application" OAuth client with a client secret and the redirect URI
+registered in the Google Cloud Console (see setup_steps below).
 """
 import json
 import secrets
@@ -17,10 +22,12 @@ class GoogleDriveProvider(CloudProvider):
 
     id = "google"
     title = "Google Drive"
+    auth_url = "https://accounts.google.com/o/oauth2/v2/auth"
     token_url = "https://oauth2.googleapis.com/token"
-    device_code_url = "https://oauth2.googleapis.com/device/code"   # public "TV and Limited Input device" client
     scopes = ("https://www.googleapis.com/auth/drive.file",)
-    # Shown in the Settings card until a client ID exists (built-in or pasted).
+    extra_auth_params = {"access_type": "offline", "prompt": "consent",
+                         "include_granted_scopes": "true"}
+    # Shown in the Settings card until the client is set up (built-in or pasted).
     setup_url = "https://console.cloud.google.com/apis/credentials"
     setup_steps = (
         "In Google Cloud Console, create a project (or pick one), then enable the Google Drive API: "
@@ -28,9 +35,10 @@ class GoogleDriveProvider(CloudProvider):
         "APIs & Services → OAuth consent screen: set the app name and set Publishing status to "
         "In production. (No verification is needed for the drive.file scope.)",
         "APIs & Services → Credentials → Create credentials → OAuth client ID → Application type: "
-        "TV and Limited Input device → Create.",
-        "Copy the Client ID (it ends in .apps.googleusercontent.com), paste it in Client ID above, "
-        "click Save, then click Connect.",
+        "Web application → Create. Under Authorized redirect URIs, add your dashboard address "
+        "plus /api/cloud-backup/callback, exactly as shown in the Redirect URI field below.",
+        "Copy the Client ID and Client secret, paste both in above, click Save, then click Connect. "
+        "You will be taken to Google to sign in, then brought back here connected.",
     )
     _upload_url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
     _files_url = "https://www.googleapis.com/drive/v3/files"
@@ -64,10 +72,10 @@ class GoogleDriveProvider(CloudProvider):
         return {"id": uploaded["id"], "name": name, "pruned": pruned}
 
 
-# The shared public client ID for this provider (only an identifier: no secret).
-# Set once, by the maintainer, from the Google Cloud Console: a "TV and Limited
-# Input device" client in a project with the Drive API enabled and the consent
-# screen published. Leave empty and users paste their own ID instead.
+# Built-in client ID for this provider, set once by the maintainer from the
+# Google Cloud Console (a "Web application" client, Drive API enabled, consent
+# screen published). A web client also needs its secret in Settings, so most
+# installs paste their own ID and secret instead; leave this empty then.
 BUILTIN_CLIENT_ID = ""
 
 PROVIDER = GoogleDriveProvider()

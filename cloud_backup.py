@@ -399,6 +399,33 @@ def poll_device_authorization(provider_id, token_store):
     return "connected"
 
 
+def begin_authorization(provider_id, client_id, redirect_uri, token_store):
+    """Start a redirect login: remember a fresh state + PKCE verifier, return the URL to visit."""
+    if not (client_id or "").strip():
+        raise CloudBackupError("Enter the client ID first (from the provider's developer console).")
+    if not (redirect_uri or "").strip():
+        raise CloudBackupError("Enter the redirect URI first (it must match the provider's console exactly).")
+    state = secrets.token_urlsafe(32)
+    code_verifier, code_challenge = pkce_pair()
+    token_store.save_pending({"state": state, "code_verifier": code_verifier,
+                              "expires": time.time() + 600})
+    return get_provider(provider_id).authorization_url(state, code_challenge, redirect_uri, client_id)
+
+
+def complete_authorization(provider_id, client_id, client_secret, redirect_uri, code, state, token_store):
+    """Finish a redirect login at the callback: check the state, trade the code, save the tokens."""
+    pending = token_store.load_pending()
+    token_store.clear_pending()                     # single use, right or wrong
+    if not pending or not state or not secrets.compare_digest(state, pending.get("state", "")):
+        raise CloudBackupError("The login link was not recognised (it may have expired: try connecting again).")
+    if not code:
+        raise CloudBackupError("The service did not send a login code.")
+    tokens = get_provider(provider_id).exchange_code(
+        code, pending["code_verifier"], redirect_uri, client_id, client_secret)
+    token_store.save_tokens(tokens)
+    return tokens
+
+
 def upload_backup(provider_id, path, name, client_id, client_secret="", token_store=None, keep=14,
                   name_prefix=""):
     """Upload one file to the connected service, keeping only the newest `keep` copies."""
