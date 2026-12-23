@@ -1,0 +1,17 @@
+<!-- Encode preview (features/preflight.py, 1.55.0): what macenc would do with one file, before encoding. -->
+<main id="preflightTab">
+  <div class="group">
+    <div class="ghead"><h2>Encode preview</h2><span class="muted">What macenc would do with one file — before any GPU time is spent</span></div>
+    <section class="card">
+      <label>Queued file
+        <select id="pfQueue"><option value="">Loading the queue…</option></select>
+      </label>
+      <label>…or a file path
+        <input id="pfPath" type="text" placeholder="/mnt/extmovies/radarr/Title (2020)/Title (2020).mkv" spellcheck="false">
+      </label>
+      <button id="pfGo" class="primary" type="button">Preview file</button>
+      <p id="pfStatus" class="muted small"></p>
+    </section>
+    <div id="pfResult"><p class="muted">Pick a queued file, or type a path, then press Preview file.</p></div>
+  </div>
+</main>

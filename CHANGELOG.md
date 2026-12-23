@@ -2,6 +2,13 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.55.0 – 2026-12-23
+- **Encode preview.** A new Preview tab shows what macenc would do with one file — encode,
+  audio-only or skip (and why), the CQ and bitrate cap, and which audio and subtitle tracks
+  it would keep — before any GPU time is spent. The verdict comes from `check.py` itself and the
+  CQ/cap from the same command `encode.sh` uses, so the preview can't drift from the real encode.
+  Read-only: nothing is encoded, queued or changed.
+
 ## 1.54.2 – 2026-12-22
 - Developer docs are now one short file, `AGENTS.md`, instead of the `docs/` folder. No change to the app.
 
