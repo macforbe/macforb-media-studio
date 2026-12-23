@@ -4,7 +4,7 @@
 set -euo pipefail
 APP=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 VER=$(python3 -I -c "import sys; sys.path.insert(0, '$APP'); import macenc_core; print(macenc_core.VERSION)")
-FILES=(README.md LICENSE CHANGELOG.md docs/README.md docs/architecture.md docs/code-map.md docs/development.md install.sh uninstall.sh make-release.sh encode.sh mediaenc arr-hook.sh
+FILES=(README.md LICENSE CHANGELOG.md AGENTS.md install.sh uninstall.sh make-release.sh encode.sh mediaenc arr-hook.sh
        macenc_core.py macenc_power.py macenc_ai.py macenc_library.py macenc_requirements.py macenc_security.py check.py streams.py media_report.py arr_notify.py arr_upgrades.py arr_popularity.py
        arr_extras.py audio_shrink.py music_library.py quality_check.py macenc_guard.py macenc_stats.py macenc_backup.py after_encode.py macenc_guides.py macenc_features.py macenc_doctor.py macenc_move_data.py
        web/macenc_web.py web/index.html web/app-head.js web/app.js web/app.css systemd/macenc-web.service.in systemd/media-encode@.service.in
