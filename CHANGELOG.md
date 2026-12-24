@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.63.0 – 2026-12-23
+- **General settings are now in tabs.** Like Encoding, General is split into
+  App, Backup, Cloud backup, Access and Appearance, plus an All tab for
+  anything else. Your last sub-tab is remembered, and links into a card
+  (like Cloud backup's setup steps) open the right tab.
+
 ## 1.62.1 – 2026-12-23
 - **No shared client IDs anywhere.** Provider files can no longer declare a
   built-in client ID at all: every install pastes its own Google Client ID

@@ -1255,7 +1255,7 @@ const SECTIONS = [
   ["integrations", "Integrations", "Plex, Radarr/Sonarr, Bazarr, popularity, AI", ["Plex", "Radarr / Sonarr", "Bazarr", "Popularity: 4K or 1080p", "AI helper"]],
   ["notify", "Notifications", "Daily email", ["Daily email"]],
   ["power", "Electricity", "Prices and watts", ["Electricity"]],
-  ["general", "General", "Temp folder, name, port, backup", ["General", "Dashboard port", "Backup"]],
+  ["general", "General", "App, backup, cloud backup, access, appearance", ["General", "Dashboard port", "Backup"]],
   ["account", "Account", "Password, two-factor", ["Account"]],
   ["security", "Security", "Captcha, logs, CrowdSec", ["Security"]],
 ];
@@ -1267,9 +1267,18 @@ const ENC_HELP = {movies: "How movies are encoded.", tv: "How TV episodes are en
                   music: "How music files are encoded (on the CPU).", all: "Settings that apply to every file."};
 let encView = localStorage.getItem("macenc.encView") || "movies";
 const encViewOf = title => Object.keys(ENC_VIEWS).find(v => ENC_VIEWS[v].includes(title)) || "all";
+// Settings → General is split the same way (1.63.0): App, Backup, Cloud backup, Access and Appearance, plus
+// an All tab for any General card that does not fit a named tab.
+const GEN_VIEWS = {app: ["General", "Dashboard port", "Updates"], backup: ["Backup"], cloud: ["Cloud backup"],
+                   access: ["API access", "Health check"], appearance: ["Themes"]};
+const GEN_HELP = {app: "Temp folder, name, port and updates.", backup: "Nightly local backups of settings and history.",
+                  cloud: "Upload nightly backups to Google Drive.", access: "API tokens and the health-check endpoint.",
+                  appearance: "The dashboard's look.", all: "General settings that don't fit a tab above."};
+let genView = localStorage.getItem("macenc.genView") || "app";
+const genViewOf = title => Object.keys(GEN_VIEWS).find(v => GEN_VIEWS[v].includes(title)) || "all";
 function showSection(id) {
   const sec = SECTIONS.find(s => s[0] === id) || SECTIONS[0];
-  const encoding = sec[0] === "encoding";
+  const encoding = sec[0] === "encoding", general = sec[0] === "general";
   const tvOwn = !!(settings && settings.tv && !settings.tv.same_as_movies);
   document.querySelectorAll("#setCards > .card").forEach(c => {
     const title = cardTitle(c);
@@ -1278,9 +1287,16 @@ function showSection(id) {
       shown = encView === "all" ? encViewOf(title) === "all" : ENC_VIEWS[encView].includes(title);
       if (encView === "tv" && c.hasAttribute("data-per-kind") && !tvOwn) shown = false;   // TV uses the Movies settings
     }
+    if (shown && general)
+      shown = genView === "all" ? genViewOf(title) === "all" : GEN_VIEWS[genView].includes(title);
     c.classList.toggle("hidden", !shown);
   });
   $("encKinds").classList.toggle("hidden", !encoding);
+  $("genKinds").classList.toggle("hidden", !general);
+  document.querySelectorAll("#genKinds [data-gen-view]").forEach(b => {
+    b.classList.toggle("on", b.dataset.genView === genView); b.setAttribute("aria-selected", b.dataset.genView === genView);
+  });
+  $("genKindsHelp").textContent = GEN_HELP[genView] || "";
   document.querySelectorAll("#encKinds [data-enc-view]").forEach(b => {
     b.classList.toggle("on", b.dataset.encView === encView); b.setAttribute("aria-selected", b.dataset.encView === encView);
   });
@@ -1297,6 +1313,12 @@ function showEncView(view) {
   showSection("encoding");
 }
 $("encKinds").addEventListener("click", e => { const b = e.target.closest("[data-enc-view]"); if (b) showEncView(b.dataset.encView); });
+function showGenView(view) {
+  genView = GEN_VIEWS[view] ? view : (view === "all" ? "all" : "app");
+  localStorage.setItem("macenc.genView", genView);
+  showSection("general");
+}
+$("genKinds").addEventListener("click", e => { const b = e.target.closest("[data-gen-view]"); if (b) showGenView(b.dataset.genView); });
 $("setNav").innerHTML = SECTIONS.map(s => `<button data-sec="${s[0]}">${esc(s[1])}<small>${esc(s[2])}</small></button>`).join("");
 $("setNav").addEventListener("click", e => { const b = e.target.closest("button[data-sec]"); if (b) showSection(b.dataset.sec); });
 showSection(localStorage.getItem("macenc.section") || "library");
@@ -1958,6 +1980,7 @@ document.addEventListener("click", e => {
   showTab("set");
   const sec = SECTIONS.find(s => s[3].includes(b.dataset.goto));
   if (sec && sec[0] === "encoding") showEncView(encView === "tv" && ENC_VIEWS.tv.includes(b.dataset.goto) ? "tv" : encViewOf(b.dataset.goto));
+  else if (sec && sec[0] === "general") showGenView(genViewOf(b.dataset.goto));
   else if (sec) showSection(sec[0]);
   setTimeout(() => { const card = [...document.querySelectorAll("#setCards > .card")].find(c => cardTitle(c) === b.dataset.goto);
     card && card.scrollIntoView({behavior: "smooth", block: "start"}); }, 300);
