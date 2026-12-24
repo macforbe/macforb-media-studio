@@ -14,15 +14,13 @@ first one.
 Security notes:
   * Request only the narrowest scope the service offers. Google Drive uses
     "drive.file" (files this app creates only), never full Drive access.
-  * Google uses the device flow (a "TV and Limited Input device" client):
-    a public client, so there is no client secret and no redirect URI to
-    register -- the user enters a short code on the provider's own page and
-    the app polls for tokens. A shared client ID is safe to ship (it is only
-    an identifier); see BUILTIN_CLIENT_IDS below.
-  * Tokens and the pending device login live in one JSON file, mode 600,
-    and are never sent to a browser or put in a backup archive.
-  * The pending login is single-use and expires when the provider's code
-    expires; a new Connect request replaces it.
+  * Every install uses its own OAuth client, pasted in by the person who
+    runs it (client ID, secret, redirect URI) -- no shared client, so no
+    one takes on another user's quotas, privacy or verification duties.
+  * Tokens and the pending login live in one JSON file, mode 600, and are
+    never sent to a browser or put in a backup archive.
+  * The pending login is single-use and expires 10 minutes after Connect;
+    a new Connect request replaces it.
 
 No pip packages: urllib only, so apps that stay stdlib-only can use it.
 """
@@ -318,12 +316,12 @@ class CloudProvider:
 # ------------------------------------------------------------- providers --
 # Providers are files, not code in this file: one *.py per service in
 # cloud_providers/ next to this module, each defining PROVIDER (a
-# CloudProvider) and optionally BUILTIN_CLIENT_ID. load_providers() rebuilds
-# PROVIDERS and BUILTIN_CLIENT_IDS from that folder; a file that fails to load
-# or repeats an id is recorded in PROVIDER_ERRORS and skipped, so one bad
-# provider never stops the app. Files starting with "_" are ignored.
+# CloudProvider). load_providers() rebuilds PROVIDERS from that folder; a
+# file that fails to load or repeats an id is recorded in PROVIDER_ERRORS
+# and skipped, so one bad provider never stops the app. Files starting with
+# "_" are ignored. Providers never carry a client ID: every install pastes
+# its own into Settings.
 PROVIDERS = {}
-BUILTIN_CLIENT_IDS = {}
 PROVIDER_ERRORS = []
 
 
@@ -331,9 +329,9 @@ def load_providers(folder=None):
     """(Re)discover providers from `folder` (default: cloud_providers/ beside this file)."""
     import importlib.util
     import sys
-    global PROVIDERS, BUILTIN_CLIENT_IDS, PROVIDER_ERRORS
+    global PROVIDERS, PROVIDER_ERRORS
     folder = Path(folder) if folder else Path(__file__).resolve().parent / "cloud_providers"
-    providers, builtin_ids, errors = {}, {}, []
+    providers, errors = {}, []
     for path in sorted(folder.glob("*.py")) if folder.is_dir() else []:
         if path.name.startswith("_"):
             continue
@@ -354,11 +352,9 @@ def load_providers(folder=None):
                 errors.append(f"{path.name}: duplicate provider id {provider.id!r}, first file wins")
                 continue
             providers[provider.id] = provider
-            if getattr(module, "BUILTIN_CLIENT_ID", ""):
-                builtin_ids[provider.id] = module.BUILTIN_CLIENT_ID
         except Exception as error:                     # one bad provider never stops macenc
             errors.append(f"{path.name}: {type(error).__name__}: {error}")
-    PROVIDERS, BUILTIN_CLIENT_IDS, PROVIDER_ERRORS = providers, builtin_ids, errors
+    PROVIDERS, PROVIDER_ERRORS = providers, errors
     return PROVIDERS
 
 

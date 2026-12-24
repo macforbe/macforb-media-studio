@@ -21,9 +21,9 @@ upload and the keep-count all follow from it. No edits to `cloud_backup.py`,
 3. Implement `upload_file()`: refresh with `self.fresh_credentials(...)`,
    upload `path` as `name`, delete older files starting with `name_prefix`
    keeping only the newest `keep`, return `{"id": ..., "name": name, "pruned": n}`.
-4. Set `BUILTIN_CLIENT_ID` only if you have a shared public client ID; else
-   leave `""` and users paste their own. Never put a client secret in a
-   provider file: it goes in the Settings field, saved server-side.
+4. Never put a client ID or secret in a provider file. Every install pastes
+   its own into Settings, so no one runs a shared app or takes on another
+   user's quotas, privacy or verification duties.
 
 Call HTTP through the module (`cloud_backup._http_json(...)`), not a
 from-imported name, so a single patch in tests covers every provider.

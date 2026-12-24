@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.62.1 – 2026-12-23
+- **No shared client IDs anywhere.** Provider files can no longer declare a
+  built-in client ID at all: every install pastes its own Google Client ID
+  and secret in Settings. No shared quotas, privacy or verification
+  responsibility for the maintainer.
+
 ## 1.62.0 – 2026-12-23
 - **Cloud backup: every install uses its own Google client.** Paste your own
   Client ID, Client secret and Redirect URI in Settings → General → Cloud

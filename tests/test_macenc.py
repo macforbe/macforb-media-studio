@@ -368,13 +368,12 @@ class TestCloudBackup(MacencTest):
                 "class ExampleProvider(CloudProvider):\n"
                 "    id = 'example'\n    title = 'Example cloud'\n"
                 "    scopes = ('example:write',)\n"
-                "BUILTIN_CLIENT_ID = 'example-client'\nPROVIDER = ExampleProvider()\n")
+                "PROVIDER = ExampleProvider()\n")
             pathlib.Path(folder, "_draft.py").write_text("PROVIDER = 'not a provider'\n")  # underscore: ignored
             pathlib.Path(folder, "broken.py").write_text("def broken(:\n")                # syntax error: skipped
             try:
                 self.cb.load_providers(folder)
                 self.assertEqual(self.cb.provider_ids(), ["example"])
-                self.assertEqual(self.cb.BUILTIN_CLIENT_IDS, {"example": "example-client"})
                 self.assertEqual(len(self.cb.PROVIDER_ERRORS), 1)
                 self.assertIn("broken.py", self.cb.PROVIDER_ERRORS[0])
             finally:

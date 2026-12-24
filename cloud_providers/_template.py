@@ -17,8 +17,8 @@ Rules:
     {"id": ..., "name": name, "pruned": <number deleted>}.
   * Call HTTP through the module -- cloud_backup._http_json(...) -- not a
     from-imported name, so one patch in tests covers every provider.
-  * BUILTIN_CLIENT_ID: a shared public client ID (identifier only, no secret)
-    if you have one; leave "" and users paste their own.
+  * Never put a client ID or secret in a provider file: every install pastes
+    its own into Settings.
 """
 import cloud_backup
 from cloud_backup import CloudProvider
@@ -38,8 +38,5 @@ class ExampleProvider(CloudProvider):
         # ... upload `path` as `name` with cloud_backup._http_json("POST", ...) ...
         # ... then list this app's old files, delete all but the newest `keep` ...
         raise cloud_backup.CloudBackupError("Example provider: upload is not written yet.")
-
-
-BUILTIN_CLIENT_ID = ""
 
 PROVIDER = ExampleProvider()

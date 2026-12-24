@@ -71,11 +71,4 @@ class GoogleDriveProvider(CloudProvider):
                 pruned += 1
         return {"id": uploaded["id"], "name": name, "pruned": pruned}
 
-
-# Built-in client ID for this provider. Leave empty (the default): every
-# install pastes its own Client ID and secret in Settings. Only set this if
-# you deliberately run a shared client; the secret still never goes in a
-# provider file.
-BUILTIN_CLIENT_ID = ""
-
 PROVIDER = GoogleDriveProvider()
