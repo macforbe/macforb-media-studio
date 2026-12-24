@@ -69,7 +69,8 @@ FEATURE = Feature(
     ],
     settings_page="integrations",             # library, encoding, gpus, integrations, notify, power, general, security
     get={"/api/mine": api_mine}, post={"/api/mine/save": save_mine},
-    tab={"label": "Mine", "after": "dash"},   # after: dash, mov, tv, set, ai, req, wiz, about, or another feature's name
+    tab={"label": "Mine", "after": "dash"},   # after: dash, mov, tv, media, set, ai, req, wiz, about, or another feature's name;
+                                             # or {"label": "Mine", "parent": "media"} to sit under the Media parent, with Movies/TV/Music
     jobs=[{"name": "check", "every": 600, "run": every_ten_minutes}],
     hooks={"after_encode": after_encode},
 )

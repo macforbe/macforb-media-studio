@@ -652,6 +652,42 @@ class TestCloudBackup(MacencTest):
         self.assertIn("/api/cloud-backup/download", self.feature.FEATURE.post)
 
 
+class TopMenuTest(unittest.TestCase):
+    """The top menu (1.65.0): Movies / TV Shows / Music under a Media parent.
+
+    The ids tabDash/tabMov/tabTv/tabAi must stay (showTab() and the feature
+    loader key off them); Music joins the dropdown from its feature file, and
+    tabs placed "after" a dropdown child must land outside the dropdown.
+    """
+
+    def setUp(self):
+        self.root = pathlib.Path(__file__).resolve().parents[1]
+        self.page = (self.root / "web" / "index.html").read_text()
+        self.js = (self.root / "web" / "app.js").read_text()
+        self.css = (self.root / "web" / "app.css").read_text()
+
+    def test_media_parent_wraps_movies_and_tv(self):
+        media = self.page.index('id="mediaBtn"')
+        menu = self.page.index('id="mediaMenu"')
+        self.assertLess(media, menu)
+        self.assertLess(menu, self.page.index('id="tabMov"'))
+        self.assertLess(self.page.index('id="tabMov"'), self.page.index('id="tabTv"'))
+        self.assertLess(self.page.index('id="tabTv"'), self.page.index('id="tabAi"'))
+        self.assertIn('aria-controls="mediaMenu"', self.page)
+
+    def test_music_feature_joins_the_media_menu(self):
+        music = load_module("music_under_test", "features/music.py")
+        self.assertEqual(music.FEATURE.tab, {"label": "Music", "parent": "media"})
+        stats = load_module("stats_under_test", "features/stats.py")
+        self.assertEqual(stats.FEATURE.tab["after"], "media")
+
+    def test_dropdown_behaviour_and_styles_exist(self):
+        self.assertIn("function mediaMenu(", self.js)
+        self.assertIn('f.tab.parent === "media"', self.js)
+        self.assertIn(".navdrop {", self.css)
+        self.assertIn(".navdrop-wrap", self.css)
+
+
 if __name__ == "__main__":
     unittest.main()
 

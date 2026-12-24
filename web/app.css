@@ -119,9 +119,28 @@
   .hidden { display: none !important; }
   /* tab bar: a frosted capsule in the middle of the top bar; the open tab is white, like tvOS's focused tab */
   nav.tabs { display: flex; gap: 2px; margin: 0 auto; padding: 4px; border-radius: 99px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.06); }
-  nav.tabs button { background: none; color: #c7c7cc; padding: 7px 16px; font-size: 13.5px; }
+  nav.tabs button { background: none; color: #c7c7cc; padding: 7px 16px; font-size: 13.5px; display: inline-flex; align-items: center; gap: 7px; }
+  nav.tabs button svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   nav.tabs button:hover { background: rgba(255,255,255,.1); color: var(--text); }
   nav.tabs button.on { color: #000; background: #f5f5f7; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+  /* Media parent (1.65.0): a dropdown under the top bar, in the same frosted style as the app menu.
+     Children are Movies, TV Shows and (from the music feature) Music. */
+  .navdrop-wrap { position: relative; display: inline-flex; }
+  .navdrop-wrap > button .chev { color: var(--muted); font-size: 14px; line-height: 1; margin-top: -4px; transition: transform .2s; }
+  .navdrop-wrap > button[aria-expanded="true"] .chev { transform: rotate(180deg); margin-top: 4px; }
+  .navdrop { position: absolute; top: calc(100% + 10px); left: 0; z-index: 20; min-width: 262px; padding: 6px; display: grid; gap: 2px;
+    background: rgba(28,30,36,.98); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
+    border: 1px solid rgba(255,255,255,.1); border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.55); animation: menuin .14s ease-out; }
+  .navdrop.hidden { display: none; }
+  .navdrop button { display: flex; align-items: center; gap: 10px; text-align: left; background: none; padding: 9px 10px;
+    border-radius: 12px; font-weight: 600; font-size: 14px; color: var(--text); }
+  .navdrop button:hover, .navdrop button:focus-visible { background: rgba(255,255,255,.09); outline: none; }
+  .navdrop button.on { background: rgba(10,132,255,.22); }
+  .navdrop .ni { flex: none; width: 18px; height: 18px; display: grid; place-items: center; color: var(--muted); }
+  .navdrop button.on .ni { color: var(--accent); }
+  .navdrop .ni svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .navdrop .nl { display: grid; line-height: 1.25; }
+  .navdrop .nl small { color: var(--muted); font-weight: 400; font-size: 12px; }
   .set { display: grid; gap: 10px; }
   .set label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
   .set .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
@@ -187,6 +206,10 @@
     header #updated { display: none; }
     nav.tabs { order: 3; width: 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; }
     nav.tabs button { white-space: nowrap; flex: none; }
+    /* The scrolling tab bar clips absolutely-positioned children, so on narrow screens the Media
+       dropdown hangs from the top of the viewport instead of from the button. */
+    .navdrop { position: fixed; left: 50%; top: 108px; transform: translateX(-50%); width: min(320px, calc(100vw - 24px)); }
+    .navdrop-wrap > button { flex: none; }
   }
   @media (max-width: 760px) {
     main { padding: 14px 12px 40px; }

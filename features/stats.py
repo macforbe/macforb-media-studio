@@ -155,5 +155,5 @@ FEATURE = Feature(
     name="stats", title="Stats",
     description="What macenc has done: space saved per library, per GPU and per day, with a forecast and a CSV download.",
     get={"/api/stats": api_stats, "/api/stats/csv": api_csv},
-    tab={"label": "Stats", "after": "music"},       # after Music, which sits right after TV Shows (1.46.1)
+    tab={"label": "Stats", "after": "media"},       # top-level, right after the Media parent (Music is inside it, 1.65.0)
 )

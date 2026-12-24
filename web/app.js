@@ -140,6 +140,27 @@ document.addEventListener("keydown", e => {
     items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); e.preventDefault();
   }
 });
+// Media parent (1.65.0): Movies, TV Shows and Music live in a dropdown under the top bar.
+// Same behaviour as the app menu above: click to open, a choice, a click elsewhere or Esc to close.
+function mediaMenu(open) {
+  const menu = $("mediaMenu"), btn = $("mediaBtn");
+  if (!menu || !btn) return;
+  menu.classList.toggle("hidden", !open);
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) (menu.querySelector("button.on") || menu.querySelector("button"))?.focus();
+}
+if ($("mediaBtn")) $("mediaBtn").onclick = e => { e.stopPropagation(); mediaMenu($("mediaMenu").classList.contains("hidden")); };
+if ($("mediaMenu")) $("mediaMenu").addEventListener("click", e => { if (e.target.closest("button")) mediaMenu(false); });
+document.addEventListener("click", e => { if (!e.target.closest(".navdrop-wrap")) mediaMenu(false); });
+document.addEventListener("keydown", e => {
+  const menu = $("mediaMenu");
+  if (!menu || menu.classList.contains("hidden")) return;
+  if (e.key === "Escape") { mediaMenu(false); $("mediaBtn")?.focus(); }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {          // move between the menu's choices
+    const items = [...menu.querySelectorAll("button")], i = items.indexOf(document.activeElement);
+    items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); e.preventDefault();
+  }
+});
 // ---- 1.35.0: top-bar status, menu icons, footer, cookie notice ----
 // One line in the top bar: how many GPUs are encoding and how much is waiting
 function headerStatus(d) {
@@ -484,11 +505,13 @@ document.addEventListener("click", async e => {
 // ---- tabs ----
 function showTab(which) {
   showFeatureTab(which);
+  mediaMenu(false);   // a choice closes the Media dropdown
   $("dash").classList.toggle("hidden", which !== "dash"); $("settings").classList.toggle("hidden", which !== "set");
   $("aiTab").classList.toggle("hidden", which !== "ai");
-  $("movTab").classList.toggle("hidden", which !== "mov"); $("tabMov").classList.toggle("on", which === "mov");
+  $("movTab").classList.toggle("hidden", which !== "mov"); $("tabMov")?.classList.toggle("on", which === "mov");
   if (which === "mov") loadMovies();
-  $("tvTab").classList.toggle("hidden", which !== "tv"); $("tabTv").classList.toggle("on", which === "tv");
+  $("tvTab").classList.toggle("hidden", which !== "tv"); $("tabTv")?.classList.toggle("on", which === "tv");
+  $("mediaBtn")?.classList.toggle("on", ["mov", "tv", "music"].includes(which));   // the Media parent lights up too
   if (which === "tv") loadShows();
   $("reqTab").classList.toggle("hidden", which !== "req"); $("tabReq").classList.toggle("on", which === "req");
   if (which === "req") loadReq();
@@ -511,7 +534,7 @@ $("tabMov").onclick = () => showTab("mov");
 // Each feature's page parts are web/features/<name>.html (one <main>), .js and .css. Its script registers its tab
 // with macenc.tab("<name>", {open() {...}, close() {...}}). Its settings card is drawn from its fields (see
 // macenc_features.py); Save sends {<section>: {...}} to /api/settings like every other card.
-const featureTabs = {}, TAB_BUTTONS = {dash: "tabDash", mov: "tabMov", tv: "tabTv", set: "tabSet", ai: "tabAi", req: "tabReq", wiz: "tabWiz", about: "tabAbout"};
+const featureTabs = {}, TAB_BUTTONS = {dash: "tabDash", mov: "tabMov", tv: "tabTv", media: "mediaBtn", set: "tabSet", ai: "tabAi", req: "tabReq", wiz: "tabWiz", about: "tabAbout"};
 const macenc = {tab: (name, hooks) => { featureTabs[name] = hooks || {}; }};
 let featureList = [], featuresLoaded = false, openFeature = null;
 async function loadFeatures() {
@@ -536,9 +559,17 @@ async function loadFeatures() {
           const button = document.createElement("button");
           button.textContent = f.tab.label || f.title; button.dataset.featureTab = f.name;
           button.onclick = () => showTab(f.name);
-          // "after": a page name (dash, mov, tv…), a button id (tabTv), or another feature's tab
-          const after = $(TAB_BUTTONS[f.tab.after] || f.tab.after) || document.querySelector(`[data-feature-tab="${f.tab.after}"]`);
-          if (after) after.after(button); else document.querySelector("nav.tabs").appendChild(button);
+          if (f.tab.parent === "media" && $("mediaMenu")) {   // a Media child: Movies, TV Shows, Music…
+            button.setAttribute("role", "menuitem");
+            $("mediaMenu").appendChild(button);
+          } else {
+            // "after": a page name (dash, mov, tv…), a button id (tabTv), "media", or another feature's tab.
+            // A target inside the Media dropdown (e.g. "music") bubbles out to the dropdown itself,
+            // so the new button stays a top-level tab instead of joining the menu.
+            let anchor = $(TAB_BUTTONS[f.tab.after] || f.tab.after) || document.querySelector(`[data-feature-tab="${f.tab.after}"]`);
+            if (anchor?.closest?.(".navdrop-wrap")) anchor = anchor.closest(".navdrop-wrap");
+            if (anchor) anchor.after(button); else document.querySelector("nav.tabs").appendChild(button);
+          }
         }
       }
       if (f.files.js) await new Promise((done, failed) => {

@@ -429,7 +429,7 @@ FEATURE = Feature(
     validate=validate,
     get={"/api/music": api_music, "/api/music/library": api_library, "/api/music/art": api_art},
     post={"/api/music/scan": api_music_scan, "/api/music/test": test_lidarr},
-    tab={"label": "Music", "after": "tv"},          # right after TV Shows (1.46.1: "tabTv" matched nothing, so it went last)
+    tab={"label": "Music", "parent": "media"},      # under the Media parent, with Movies and TV Shows (1.65.0)
     jobs=[{"name": "scan", "every": 600, "run": every_ten_minutes}],
     toggle=toggle,
 )

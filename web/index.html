@@ -54,7 +54,23 @@
         <button id="logout" role="menuitem" class="signout"><span class="mi">⏻</span>Log out</button>
       </div>
     </div>
-    <nav class="tabs"><button id="tabDash" class="on">Dashboard</button><button id="tabMov">Movies</button><button id="tabTv">TV Shows</button><button id="tabAi">Ask AI</button></nav>
+    <!-- Top menu (1.65.0): Dashboard and Ask AI stay up top; the library pages sit under a Media parent.
+         The buttons keep their ids (tabDash, tabMov, tabTv, tabAi), so showTab() works as before. The Music
+         feature inserts its own button into #mediaMenu (features/music.py: tab parent "media"). -->
+    <nav class="tabs" aria-label="Main">
+      <button id="tabDash" class="on" type="button" title="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5"/></svg><span>Dashboard</span></button>
+      <div class="navdrop-wrap">
+        <button id="mediaBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mediaMenu" title="Movies, TV shows and music">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4"/></svg><span>Media</span><span class="chev" aria-hidden="true">⌄</span>
+        </button>
+        <div class="navdrop hidden" id="mediaMenu" role="menu" aria-label="Media">
+          <button id="tabMov" type="button" role="menuitem"><span class="ni"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3.5 9.5 5 5h14l1.5 4.5"/><path d="M8 5l2.5 4.5M13 5l2.5 4.5M18 5l2.5 4.5"/></svg></span><span class="nl">Movies<small>Your film library</small></span></button>
+          <button id="tabTv" type="button" role="menuitem"><span class="ni"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M8.5 3l3.5 4 3.5-4"/></svg></span><span class="nl">TV Shows<small>Series &amp; episodes</small></span></button>
+          <!-- Music lands here when the music feature loads (see the comment at the top of this nav) -->
+        </div>
+      </div>
+      <button id="tabAi" type="button" title="Ask AI"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.3L19.2 10l-5.3 1.9L12 17.2l-1.9-5.3L4.8 10l5.3-1.7z"/><path d="M18.5 15.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg><span>Ask AI</span></button>
+    </nav>
     <div class="right">
       <!-- live summary; click for the dashboard. #updated keeps the "updated 12:00" text (now its tooltip line) -->
       <button class="hstatus" id="hStatus" type="button" title="Dashboard"><span class="dot"></span><span id="hStatusText">Loading…</span></button>

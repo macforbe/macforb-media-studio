@@ -2,6 +2,13 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.65.0 – 2026-12-24
+- **New top menu.** The bar now has icons (Dashboard, Media, Ask AI), and Movies,
+  TV Shows and Music sit under a **Media** parent menu instead of taking up
+  three top-level tabs. The Media button lights up while any of its pages is
+  open, and the dropdown closes on a choice, a click elsewhere, or Escape.
+  Feature tabs that follow Music now land after the Media parent, not inside it.
+
 ## 1.64.0 – 2026-12-23
 - **Cloud backups can be restored.** The Cloud backup card now lists the
   backups in the cloud; Download puts one in the local backup folder (checked
