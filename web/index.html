@@ -46,18 +46,22 @@
         <img src="/brand/icon.svg" alt="" class="appicon"><h1>macenc</h1><span class="sub">GPU re-encoder <span id="ver"></span></span><span class="chev" aria-hidden="true">⌄</span>
       </button>
       <div class="appmenu hidden" id="appMenu" role="menu">
-        <button id="tabSet" role="menuitem"><span class="mi">⚙︎</span>Settings<small>Folders, encoding, Plex, Radarr/Sonarr…</small></button>
-        <button id="tabReq" role="menuitem"><span class="mi">✓</span>Requirements<small>What this PC has and still needs</small></button>
-        <button id="tabWiz" role="menuitem"><span class="mi">✦</span>Setup<small>The step-by-step setup guide</small></button>
-        <button id="tabAbout" role="menuitem"><span class="mi">ⓘ</span>About<small>Version, help and credits</small></button>
+        <button id="tabSet" role="menuitem"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>Settings<small>Folders, encoding, Plex, Radarr/Sonarr…</small></button>
+        <button id="tabReq" role="menuitem"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>Requirements<small>What this PC has and still needs</small></button>
+        <button id="tabWiz" role="menuitem"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8l1.4 1.4M17.8 6.2l1.4-1.4M12.2 6.2l-1.4-1.4"/><path d="M15 9l-12 12"/></svg></span>Setup<small>The step-by-step setup guide</small></button>
+        <button id="tabAbout" role="menuitem"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/></svg></span>About<small>Version, help and credits</small></button>
         <hr>
-        <button id="logout" role="menuitem" class="signout"><span class="mi">⏻</span>Log out</button>
+        <button id="logout" role="menuitem" class="signout"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></span>Log out</button>
       </div>
     </div>
-    <!-- Top menu (1.65.0): Dashboard and Ask AI stay up top; the library pages sit under a Media parent.
-         The buttons keep their ids (tabDash, tabMov, tabTv, tabAi), so showTab() works as before. The Music
-         feature inserts its own button into #mediaMenu (features/music.py: tab parent "media"). -->
+    <!-- Top menu (1.66.0): two tiers. Row 1 is the brand (its menu holds Settings, Requirements, Setup,
+         About and Log out) and the live status. Row 2 is the primary nav: Dashboard, the Media parent
+         (Movies, TV Shows, Music) and Ask AI; feature pages (New, Quarantine, Stats…) land in #navTools
+         on the right, in feature-list order. The buttons keep their ids (tabDash, tabMov, tabTv, tabAi),
+         so showTab() works as before. The Music feature inserts its button into #mediaMenu
+         (features/music.py: tab parent "media"). -->
     <nav class="tabs" aria-label="Main">
+      <div class="nav-primary">
       <button id="tabDash" class="on" type="button" title="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5"/></svg><span>Dashboard</span></button>
       <div class="navdrop-wrap">
         <button id="mediaBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mediaMenu" title="Movies, TV shows and music">
@@ -70,19 +74,14 @@
         </div>
       </div>
       <button id="tabAi" type="button" title="Ask AI"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.3L19.2 10l-5.3 1.9L12 17.2l-1.9-5.3L4.8 10l5.3-1.7z"/><path d="M18.5 15.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg><span>Ask AI</span></button>
+      </div>
+      <!-- Feature tabs are appended here by loadFeatures() (web/app.js), not placed by "after". -->
+      <div class="nav-tools" id="navTools"></div>
     </nav>
     <div class="right">
       <!-- live summary; click for the dashboard. #updated keeps the "updated 12:00" text (now its tooltip line) -->
       <button class="hstatus" id="hStatus" type="button" title="Dashboard"><span class="dot"></span><span id="hStatusText">Loading…</span></button>
       <span id="updated" class="muted small hidden"></span>
-      <!-- 1.35.0: the app menu again, as plain icons (each one clicks the matching menu item) -->
-      <span class="hicons" role="toolbar" aria-label="Menu shortcuts">
-        <button type="button" data-hicon="set" data-click="tabSet" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
-        <button type="button" data-hicon="req" data-click="tabReq" class="lesser" title="Requirements" aria-label="Requirements"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></button>
-        <button type="button" data-hicon="wiz" data-click="tabWiz" class="lesser" title="Setup" aria-label="Setup"><svg viewBox="0 0 24 24"><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8l1.4 1.4M17.8 6.2l1.4-1.4M12.2 6.2l-1.4-1.4"/><path d="M15 9l-12 12"/></svg></button>
-        <button type="button" data-hicon="about" data-click="tabAbout" title="About" aria-label="About"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/></svg></button>
-        <button type="button" data-click="logout" class="out" title="Log out" aria-label="Log out"><svg viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></button>
-      </span>
     </div>
   </header>
   <main id="dash">

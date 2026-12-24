@@ -523,7 +523,6 @@ function showTab(which) {
   $("tabDash").classList.toggle("on", which === "dash"); $("tabSet").classList.toggle("on", which === "set");
   $("tabAi").classList.toggle("on", which === "ai");
   $("appBtn").classList.toggle("on", ["set", "req", "wiz", "about"].includes(which));   // a menu page is open
-  document.querySelectorAll("[data-hicon]").forEach(b => b.classList.toggle("on", b.dataset.hicon === which));
   if (which === "set") loadSettings();
   if (which === "ai") $("aiQ").focus();
 }
@@ -534,7 +533,7 @@ $("tabMov").onclick = () => showTab("mov");
 // Each feature's page parts are web/features/<name>.html (one <main>), .js and .css. Its script registers its tab
 // with macenc.tab("<name>", {open() {...}, close() {...}}). Its settings card is drawn from its fields (see
 // macenc_features.py); Save sends {<section>: {...}} to /api/settings like every other card.
-const featureTabs = {}, TAB_BUTTONS = {dash: "tabDash", mov: "tabMov", tv: "tabTv", media: "mediaBtn", set: "tabSet", ai: "tabAi", req: "tabReq", wiz: "tabWiz", about: "tabAbout"};
+const featureTabs = {};
 const macenc = {tab: (name, hooks) => { featureTabs[name] = hooks || {}; }};
 let featureList = [], featuresLoaded = false, openFeature = null;
 async function loadFeatures() {
@@ -562,13 +561,10 @@ async function loadFeatures() {
           if (f.tab.parent === "media" && $("mediaMenu")) {   // a Media child: Movies, TV Shows, Music…
             button.setAttribute("role", "menuitem");
             $("mediaMenu").appendChild(button);
+          } else if ($("navTools")) {   // 1.66.0: feature pages sit together on the right of the nav row,
+            $("navTools").appendChild(button);   // in feature-list order, instead of spliced after "after" anchors
           } else {
-            // "after": a page name (dash, mov, tv…), a button id (tabTv), "media", or another feature's tab.
-            // A target inside the Media dropdown (e.g. "music") bubbles out to the dropdown itself,
-            // so the new button stays a top-level tab instead of joining the menu.
-            let anchor = $(TAB_BUTTONS[f.tab.after] || f.tab.after) || document.querySelector(`[data-feature-tab="${f.tab.after}"]`);
-            if (anchor?.closest?.(".navdrop-wrap")) anchor = anchor.closest(".navdrop-wrap");
-            if (anchor) anchor.after(button); else document.querySelector("nav.tabs").appendChild(button);
+            document.querySelector("nav.tabs").appendChild(button);
           }
         }
       }

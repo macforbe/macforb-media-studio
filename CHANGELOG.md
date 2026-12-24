@@ -2,6 +2,15 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.66.0 – 2026-12-24
+- **Professional top menu.** The header is now two tiers: brand and live
+  status on row 1, a full-width nav row underneath. The centred white-pill
+  tab bar is gone — the open item gets a white label and a blue underline
+  instead. Primary pages (Dashboard, Media, Ask AI) sit on the left and
+  feature pages (New, Quarantine, Stats…) group together on the right in a
+  fixed order. The duplicate icon toolbar on the right is removed (those
+  pages live in the brand menu, now with proper SVG icons).
+
 ## 1.65.0 – 2026-12-24
 - **New top menu.** The bar now has icons (Dashboard, Media, Ask AI), and Movies,
   TV Shows and Music sit under a **Media** parent menu instead of taking up

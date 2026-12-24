@@ -687,6 +687,15 @@ class TopMenuTest(unittest.TestCase):
         self.assertIn(".navdrop {", self.css)
         self.assertIn(".navdrop-wrap", self.css)
 
+    def test_two_tier_header(self):   # 1.66.0
+        self.assertIn('class="nav-primary"', self.page)
+        self.assertIn('id="navTools"', self.page)
+        self.assertIn('$("navTools").appendChild(button)', self.js)
+        self.assertNotIn("TAB_BUTTONS", self.js)
+        self.assertNotIn("hicons", self.page)   # the duplicate icon toolbar is gone
+        self.assertIn('grid-template-areas: "brand right" "nav nav"', self.css)
+        self.assertIn("nav.tabs button.on::after", self.css)
+
 
 if __name__ == "__main__":
     unittest.main()
