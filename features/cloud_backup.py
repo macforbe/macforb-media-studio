@@ -211,6 +211,63 @@ def post_disconnect(body):
     return {"message": "Disconnected. The saved cloud backup login was forgotten; uploads stop until you connect again."}
 
 
+def api_cloud_files(query):
+    """GET /api/cloud-backup/files -> the backups uploaded to the cloud, newest first."""
+    import cloud_backup
+    section = _settings()
+    if not _configured(section):
+        raise ValueError("Paste in your Client ID, Client secret and Redirect URI above, click Save, then try again.")
+    try:
+        files = cloud_backup.list_cloud_backups(section.get("provider", "google"), section.get("client_id", ""),
+                                               section.get("client_secret", ""), token_store=_store(),
+                                               name_prefix="macenc-backup-")
+    except cloud_backup.CloudBackupError as error:
+        raise ValueError(str(error))
+    return {"files": files}
+
+
+def post_download(body):
+    """POST /api/cloud-backup/download {file_id} -> fetch one cloud backup into the local backup folder.
+
+    Downloading only lands the file where the local Backups list can see it: restoring still goes
+    through that list's Verify, then Restore (safety copy, refuses while a worker runs).
+    """
+    import re
+    import cloud_backup
+    import macenc_backup as backup
+    cfg, section = _cfg(), _settings()
+    if not _configured(section):
+        raise ValueError("Paste in your Client ID, Client secret and Redirect URI above, click Save, then try again.")
+    file_id = (body or {}).get("file_id") or ""
+    if not file_id:
+        raise ValueError("Which cloud backup should be downloaded?")
+    try:
+        files = cloud_backup.list_cloud_backups(section.get("provider", "google"), section.get("client_id", ""),
+                                                 section.get("client_secret", ""), token_store=_store(),
+                                                 name_prefix="macenc-backup-")
+    except cloud_backup.CloudBackupError as error:
+        raise ValueError(str(error))
+    entry = next((item for item in files if item.get("id") == file_id), None)
+    if not entry or not re.fullmatch(r"macenc-backup-\d{4}-\d{2}-\d{2}\.tar\.gz", entry.get("name", "")):
+        raise ValueError("That cloud backup is not one of macenc's backup files.")
+    folder = Path(cfg["backup"]["folder"]).expanduser()
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / entry["name"]
+    if dest.is_file():
+        raise ValueError(f"{entry['name']} is already in the local backup folder.")
+    try:
+        cloud_backup.download_cloud_backup(section.get("provider", "google"), dest, file_id,
+                                           section.get("client_id", ""), section.get("client_secret", ""),
+                                           token_store=_store())
+    except cloud_backup.CloudBackupError as error:
+        raise ValueError(str(error))
+    check = backup.verify_backup(dest)   # never raises: the card says what was found
+    if check["ok"]:
+        return {"message": f"Downloaded {entry['name']} and it passed its check. Use Verify, then Restore, in the Backups list."}
+    return {"message": f"Downloaded {entry['name']}, but its check found problems: "
+                       f"{'; '.join(check['problems'])} — do not restore it."}
+
+
 
 # ---------------------------------------------------------------- nightly --
 def scheduled_upload():
@@ -276,9 +333,11 @@ FEATURE = Feature(
          "help": "Older uploaded backups are removed once the upload finishes."},
     ],
     settings_page="general", validate=validate,
-    get={"/api/cloud-backup": api_status, "/api/cloud-backup/connect": api_connect},
+    get={"/api/cloud-backup": api_status, "/api/cloud-backup/connect": api_connect,
+         "/api/cloud-backup/files": api_cloud_files},
     public_get={"/api/cloud-backup/callback": api_callback},
-    post={"/api/cloud-backup/upload": post_upload, "/api/cloud-backup/disconnect": post_disconnect},
+    post={"/api/cloud-backup/upload": post_upload, "/api/cloud-backup/disconnect": post_disconnect,
+          "/api/cloud-backup/download": post_download},
     jobs=[{"name": "nightly", "every": 300, "run": scheduled_upload}],
 )
 

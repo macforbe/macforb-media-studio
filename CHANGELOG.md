@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.64.0 – 2026-12-23
+- **Cloud backups can be restored.** The Cloud backup card now lists the
+  backups in the cloud; Download puts one in the local backup folder (checked
+  on arrival), where the existing Verify → Restore flow takes over. Restoring
+  still needs a safety copy and typing RESTORE.
+
 ## 1.63.0 – 2026-12-23
 - **General settings are now in tabs.** Like Encoding, General is split into
   App, Backup, Cloud backup, Access and Appearance, plus an All tab for

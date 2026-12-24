@@ -71,4 +71,29 @@ class GoogleDriveProvider(CloudProvider):
                 pruned += 1
         return {"id": uploaded["id"], "name": name, "pruned": pruned}
 
+    def list_files(self, credentials, name_prefix, client_id="", client_secret="", token_store=None):
+        credentials = self.fresh_credentials(credentials, client_id, client_secret, token_store)
+        headers = {"Authorization": f"Bearer {credentials['access_token']}"}
+        query = urllib.parse.urlencode({
+            "q": f"name contains '{name_prefix}' and trashed=false",
+            "orderBy": "createdTime desc", "pageSize": "50",
+            "fields": "files(id,name,size,createdTime)"})
+        answer = cloud_backup._http_json("GET", f"{self._files_url}?{query}", headers=headers)
+        files = []
+        for item in answer.get("files", []):
+            try:
+                size = int(item.get("size") or 0)
+            except (TypeError, ValueError):
+                size = 0
+            files.append({"id": item.get("id", ""), "name": item.get("name", ""),
+                          "size": size, "created_at": item.get("createdTime", "")})
+        return files
+
+    def download_file(self, dest_path, file_id, credentials, client_id="", client_secret="", token_store=None):
+        credentials = self.fresh_credentials(credentials, client_id, client_secret, token_store)
+        headers = {"Authorization": f"Bearer {credentials['access_token']}"}
+        content = cloud_backup._http_bytes(f"{self._files_url}/{file_id}?alt=media", headers=headers)
+        dest_path.write_bytes(content)
+        return {"id": file_id, "name": dest_path.name, "size": len(content)}
+
 PROVIDER = GoogleDriveProvider()

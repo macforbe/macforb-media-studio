@@ -39,7 +39,45 @@
       if (disconnect) disconnect.classList.toggle("hidden", !d.connected);
       var upload = document.getElementById("cbkUpload");
       if (upload) upload.classList.toggle("hidden", !d.connected || d.needs_reauth || !d.enabled);
+      var filesBox = document.getElementById("cbkFiles");
+      if (filesBox) {
+        var showFiles = d.connected && !d.needs_reauth;
+        filesBox.classList.toggle("hidden", !showFiles);
+        if (showFiles) loadCloudFiles();
+      }
     }).catch(function (e) { box.textContent = e.message; });
+  }
+
+  // List the backups in the cloud (1.64.0). Downloading one puts it in the local backup folder,
+  // where the Backups list's Verify / Restore takes over -- this never restores on its own.
+  function loadCloudFiles() {
+    var box = document.getElementById("cbkFiles");
+    if (!box) return;
+    api("/api/cloud-backup/files").then(function (d) {
+      box.textContent = "";
+      if (!d.files.length) { box.textContent = "No cloud backups yet."; return; }
+      var heading = document.createElement("b"); heading.textContent = "Cloud backups"; box.appendChild(heading);
+      var help = document.createElement("div"); help.className = "help";
+      help.textContent = "Download one into the local backup folder, then Verify and Restore it from the Backups list.";
+      box.appendChild(help);
+      d.files.forEach(function (file) {
+        var row = document.createElement("div");
+        row.className = "row gap-s";
+        row.style.cssText = "flex-wrap:wrap;align-items:center";
+        var label = document.createElement("span");
+        var when = file.created_at ? new Date(file.created_at).toLocaleString() : "";
+        label.textContent = file.name + (file.size ? " · " + (file.size / 1e6).toFixed(1) + " MB" : "") + (when ? " · " + when : "");
+        var button = document.createElement("button");
+        button.type = "button"; button.textContent = "Download"; button.dataset.cbkFile = file.id;
+        button.addEventListener("click", function () {
+          button.disabled = true;
+          api("/api/cloud-backup/download", { file_id: file.id }).then(function (r) { toast(r.message); loadCloudFiles(); })
+            .catch(function (e) { toast(e.message); }).finally(function () { button.disabled = false; });
+        });
+        row.append(label, button);
+        box.appendChild(row);
+      });
+    }).catch(function (e) { box.textContent = "Couldn't list the cloud backups: " + e.message; });
   }
 
   function addRow(card) {
@@ -69,7 +107,11 @@
     disconnect.id = "cbkDisconnect";
     disconnect.type = "button";
     disconnect.textContent = "Disconnect";
-    row.append(status, setupBox, connect, upload, disconnect);
+    var filesBox = document.createElement("div");
+    filesBox.id = "cbkFiles";
+    filesBox.className = "help hidden";
+    filesBox.style.flex = "1 1 100%";
+    row.append(status, setupBox, connect, upload, disconnect, filesBox);
     card.appendChild(row);
     refreshStatus(status);
     connect.addEventListener("click", function () {

@@ -587,6 +587,70 @@ class TestCloudBackup(MacencTest):
             self.feature.post_upload({})
         self.feature.scheduled_upload()   # cloud_backup off by default: no error, no upload
 
+    def _fresh_tokens(self, store):
+        store.save_tokens({"access_token": "tok", "refresh_token": "ref", "expiry": time.time() + 3600})
+        return store.load_tokens()
+
+    def test_google_list_files_queries_drive_file_backups(self):
+        store = self._store()
+        tokens = self._fresh_tokens(store)
+        with unittest.mock.patch.object(self.cb, "_http_json", return_value={
+                "files": [{"id": "f1", "name": "macenc-backup-2026-12-23.tar.gz", "size": "1234567",
+                           "createdTime": "2026-12-23T03:30:00Z"}]}) as call:
+            files = self.cb.PROVIDERS["google"].list_files(tokens, "macenc-backup-",
+                                                           client_id="c", client_secret="s", token_store=store)
+        self.assertEqual(files, [{"id": "f1", "name": "macenc-backup-2026-12-23.tar.gz",
+                                  "size": 1234567, "created_at": "2026-12-23T03:30:00Z"}])
+        self.assertIn("name+contains+%27macenc-backup-%27", call.call_args.args[1])
+
+    def test_google_download_file_writes_the_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            dest = pathlib.Path(folder) / "macenc-backup-2026-12-23.tar.gz"
+            with unittest.mock.patch.object(self.cb, "_http_bytes", return_value=b"fake-gzip"):
+                result = self.cb.PROVIDERS["google"].download_file(
+                    dest, "f1", self._fresh_tokens(self._store()), client_id="c", client_secret="s")
+            self.assertEqual(dest.read_bytes(), b"fake-gzip")
+            self.assertEqual(result, {"id": "f1", "name": dest.name, "size": 9})
+
+    def _configure_with_backup_folder(self, folder):
+        (core.DATA / "config.json").write_text(json.dumps({
+            "cloud_backup": {"enabled": True, "provider": "google", "client_id": "client-1",
+                             "client_secret": "secret-1",
+                             "redirect_uri": "https://encode.macforbe.com/api/cloud-backup/callback"},
+            "backup": {"folder": str(folder)}}))
+        self._fresh_tokens(self._store())
+
+    def test_feature_download_lands_in_backup_folder_and_is_checked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self._configure_with_backup_folder(folder)
+            with unittest.mock.patch.object(self.cb, "_http_json", return_value={
+                    "files": [{"id": "f1", "name": "macenc-backup-2026-12-23.tar.gz", "size": "9",
+                               "createdTime": "2026-12-23T03:30:00Z"}]}), \
+                 unittest.mock.patch.object(self.cb, "_http_bytes", return_value=b"fake-gzip"), \
+                 unittest.mock.patch.object(backup, "verify_backup", return_value={"ok": True, "problems": []}):
+                result = self.feature.post_download({"file_id": "f1"})
+            self.assertIn("passed its check", result["message"])
+            self.assertEqual((pathlib.Path(folder) / "macenc-backup-2026-12-23.tar.gz").read_bytes(), b"fake-gzip")
+
+    def test_feature_download_refuses_a_second_copy_and_a_foreign_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self._configure_with_backup_folder(folder)
+            (pathlib.Path(folder) / "macenc-backup-2026-12-23.tar.gz").write_bytes(b"already here")
+            with unittest.mock.patch.object(self.cb, "_http_json", return_value={
+                    "files": [{"id": "f1", "name": "macenc-backup-2026-12-23.tar.gz", "size": "9",
+                               "createdTime": "2026-12-23T03:30:00Z"}]}):
+                with self.assertRaises(ValueError):
+                    self.feature.post_download({"file_id": "f1"})
+            with unittest.mock.patch.object(self.cb, "_http_json", return_value={
+                    "files": [{"id": "f2", "name": "someone-elses.tar.gz", "size": "9",
+                               "createdTime": "2026-12-23T03:30:00Z"}]}):
+                with self.assertRaises(ValueError):
+                    self.feature.post_download({"file_id": "f2"})
+
+    def test_feature_download_routes_are_registered(self):
+        self.assertIn("/api/cloud-backup/files", self.feature.FEATURE.get)
+        self.assertIn("/api/cloud-backup/download", self.feature.FEATURE.post)
+
 
 if __name__ == "__main__":
     unittest.main()

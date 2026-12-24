@@ -77,6 +77,25 @@ def _http_json(method, url, data=None, headers=None, timeout=60):
         raise CloudBackupError("The service sent a reply that is not JSON.") from None
 
 
+def _http_bytes(url, headers=None, timeout=300):
+    """One GET, raw bytes back (a file download). Raises CloudBackupError on failure."""
+    request = urllib.request.Request(url, method="GET")
+    for key, value in (headers or {}).items():
+        request.add_header(key, value)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read()
+    except urllib.error.HTTPError as error:
+        detail = ""
+        try:
+            detail = (json.loads(error.read()).get("error") or {}).get("message", "")
+        except (ValueError, AttributeError):
+            pass
+        raise CloudBackupError(f"The service answered {error.code}" + (f": {detail}" if detail else "")) from None
+    except urllib.error.URLError as error:
+        raise CloudBackupError(f"Could not reach the service: {error.reason}") from None
+
+
 def _post_form(url, form, timeout=60):
     """POST a form and return the parsed JSON reply, even for error replies.
 
@@ -311,6 +330,14 @@ class CloudProvider:
         """Upload one local file named `name`, then keep only the newest `keep`."""
         raise NotImplementedError(f"{self.title} upload is not written yet")
 
+    def list_files(self, credentials, name_prefix, client_id="", client_secret="", token_store=None):
+        """List this app's uploaded files (newest first): [{id, name, size, created_at}]."""
+        raise NotImplementedError(f"{self.title} listing is not written yet")
+
+    def download_file(self, dest_path, file_id, credentials, client_id="", client_secret="", token_store=None):
+        """Download one uploaded file to `dest_path` (a Path). Returns {id, name, size}."""
+        raise NotImplementedError(f"{self.title} download is not written yet")
+
 
 
 # ------------------------------------------------------------- providers --
@@ -457,6 +484,28 @@ def upload_backup(provider_id, path, name, client_id, client_secret="", token_st
     return get_provider(provider_id).upload_file(
         path, name, tokens, keep, name_prefix,
         client_id=client_id, client_secret=client_secret, token_store=token_store)
+
+
+def list_cloud_backups(provider_id, client_id, client_secret="", token_store=None, name_prefix="macenc-backup-"):
+    """List the backups uploaded to the connected service (newest first)."""
+    if token_store is None:
+        raise CloudBackupError("No token store given: connect first from Settings.")
+    tokens = token_store.load_tokens()
+    if not tokens or not tokens.get("refresh_token"):
+        raise CloudBackupError("Not connected yet: use the Connect button in Settings first.")
+    return get_provider(provider_id).list_files(
+        tokens, name_prefix, client_id=client_id, client_secret=client_secret, token_store=token_store)
+
+
+def download_cloud_backup(provider_id, dest_path, file_id, client_id, client_secret="", token_store=None):
+    """Download one uploaded backup to `dest_path` (a Path)."""
+    if token_store is None:
+        raise CloudBackupError("No token store given: connect first from Settings.")
+    tokens = token_store.load_tokens()
+    if not tokens or not tokens.get("refresh_token"):
+        raise CloudBackupError("Not connected yet: use the Connect button in Settings first.")
+    return get_provider(provider_id).download_file(
+        dest_path, file_id, tokens, client_id=client_id, client_secret=client_secret, token_store=token_store)
 
 
 load_providers()   # discover cloud_providers/ next to this file, once, at import
