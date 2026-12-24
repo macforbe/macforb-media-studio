@@ -6,10 +6,12 @@
 (function () {
   function refreshStatus(box) {
     api("/api/cloud-backup").then(function (d) {
-      box.textContent = d.connected
-        ? "Connected to " + (d.providers.find(function (p) { return p.id === d.provider; }) || {}).title
-          + (d.last ? " · last upload: " + new Date(d.last * 1000).toLocaleString() : " · nothing uploaded yet")
-        : !d.configured
+      box.textContent = d.needs_reauth
+        ? "Google refused the saved sign-in (it may have been revoked). Click Connect Google Drive to sign in again."
+        : d.connected
+          ? "Connected to " + (d.providers.find(function (p) { return p.id === d.provider; }) || {}).title
+            + (d.last ? " · last upload: " + new Date(d.last * 1000).toLocaleString() : " · nothing uploaded yet")
+          : !d.configured
           ? "One-time setup needed (about 2 minutes): follow the steps below, paste in the Client ID, Client secret and Redirect URI, click Save, then Connect."
           : "Not connected yet. Click Connect Google Drive — you will be taken to Google to sign in, then brought back here.";
       var setupBox = document.getElementById("cbkSetup");
@@ -30,11 +32,11 @@
         }
       }
       var connect = document.getElementById("cbkConnect");
-      if (connect) connect.classList.toggle("hidden", d.connected || !d.configured);
+      if (connect) connect.classList.toggle("hidden", (d.connected && !d.needs_reauth) || !d.configured);
       var disconnect = document.getElementById("cbkDisconnect");
       if (disconnect) disconnect.classList.toggle("hidden", !d.connected);
       var upload = document.getElementById("cbkUpload");
-      if (upload) upload.classList.toggle("hidden", !d.connected || !d.enabled);
+      if (upload) upload.classList.toggle("hidden", !d.connected || d.needs_reauth || !d.enabled);
     }).catch(function (e) { box.textContent = e.message; });
   }
 

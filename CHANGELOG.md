@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.60.1 – 2026-12-23
+- **Cloud backup shows "Reconnect" when Google refuses the saved sign-in**
+  (revoked or expired). The card now says so and offers Connect again,
+  instead of still showing Connected while nightly uploads fail. A network
+  hiccup no longer counts as a revoked sign-in.
+
 ## 1.60.0 – 2026-12-23
 - **Cloud backup connects the familiar way again.** Connect takes you to
   Google's sign-in page, Google sends you back to macenc, and the card shows

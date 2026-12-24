@@ -114,7 +114,8 @@ def api_status(query):
     return {"providers": [{"id": provider_id, "title": cloud_backup.PROVIDERS[provider_id].title}
                           for provider_id in cloud_backup.provider_ids()],
             "provider": section.get("provider", "google"), "enabled": bool(section.get("enabled")),
-            "connected": bool(store.load_tokens()), "client_id_set": bool(_effective_client_id(section)),
+            "connected": bool(store.load_tokens()), "needs_reauth": bool(store.needs_reauth()),
+            "client_id_set": bool(_effective_client_id(section)),
             "configured": _configured(section), "setup": setup,
             "pending": ({"verification_url": pending.get("verification_url", ""),
                         "verification_url_complete": pending.get("verification_url_complete", ""),

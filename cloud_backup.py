@@ -143,15 +143,26 @@ class TokenStore:
     def save_tokens(self, tokens):
         data = self._read()
         data["tokens"] = tokens
+        data.pop("needs_reauth", None)   # a fresh sign-in clears any Reconnect state
         self._write(data)
 
     def clear_tokens(self):
         data = self._read()
         data.pop("tokens", None)
+        data.pop("needs_reauth", None)
         if data:
             self._write(data)
         else:
             self.path.unlink(missing_ok=True)
+
+    def needs_reauth(self):
+        """True when the saved sign-in was refused (revoked or expired) and must be renewed."""
+        return bool(self._read().get("needs_reauth"))
+
+    def set_needs_reauth(self):
+        data = self._read()
+        data["needs_reauth"] = time.time()
+        self._write(data)
 
     def save_pending(self, pending):
         """Remember one in-progress login (a dict, with an "expires" time)."""
@@ -209,9 +220,11 @@ class CloudProvider:
         The client secret is sent only when one is given: public clients
         (device / desktop flows) have none, and sending an empty one is rejected.
         """
-        answer = _http_json("POST", self.token_url,
-                            data=urllib.parse.urlencode(form).encode(),
-                            headers={"Content-Type": "application/x-www-form-urlencoded"})
+        answer = _post_form(self.token_url, form)   # returns error replies too, so invalid_grant is visible
+        if answer.get("error"):
+            detail = f" ({answer['error']})" if answer["error"] != "invalid_grant" else ""
+            raise CloudBackupError(f"The service refused the token request{detail}: "
+                                   f"{answer.get('error_description') or 'the saved sign-in may have been revoked.'}")
         if not answer.get("access_token"):
             raise CloudBackupError("The service did not give back an access token.")
         tokens = dict(answer)
@@ -277,8 +290,19 @@ class CloudProvider:
         if tokens.get("expiry", 0) - 60 > time.time():
             return tokens
         if not (tokens.get("refresh_token") and client_id):
+            if token_store is not None:
+                token_store.set_needs_reauth()
             raise CloudBackupError("The connection has expired: connect again from Settings.")
-        refreshed = self.refresh(tokens["refresh_token"], client_id, client_secret)
+        try:
+            refreshed = self.refresh(tokens["refresh_token"], client_id, client_secret)
+        except CloudBackupError as error:
+            if "invalid_grant" not in str(error).lower():
+                raise   # a network hiccup is not a revoked sign-in: leave the tokens alone
+            if token_store is not None:
+                token_store.set_needs_reauth()   # revoked or expired: the card now says Reconnect
+            raise CloudBackupError(
+                "The saved Google sign-in was refused (it may have been revoked). "
+                "Click Connect Google Drive to sign in again.") from None
         refreshed.setdefault("refresh_token", tokens["refresh_token"])   # some services omit it on refresh
         if token_store is not None:
             token_store.save_tokens(refreshed)

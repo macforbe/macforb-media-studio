@@ -394,7 +394,11 @@ class TestCloudBackup(MacencTest):
         status = self.feature.api_status({})   # nothing pasted in this test's config
         self.assertFalse(status["client_id_set"])
         self.assertFalse(status["configured"])
+        self.assertFalse(status["needs_reauth"])
         self.assertEqual(status["setup"]["url"], provider.setup_url)
+        self._store().set_needs_reauth()
+        self.assertTrue(self.feature.api_status({})["needs_reauth"])
+        self._store().clear_tokens()   # disconnect clears the flag too
 
     def test_token_store_is_mode_600(self):
         store = self._store()
@@ -452,12 +456,36 @@ class TestCloudBackup(MacencTest):
         self.assertIsNone(store.load_pending())
 
     def test_refresh_sends_no_secret_for_a_public_client(self):
-        with unittest.mock.patch.object(self.cb, "_http_json", return_value={"access_token": "new"}) as http:
+        with unittest.mock.patch.object(self.cb, "_post_form", return_value={"access_token": "new"}) as post:
             tokens = self.cb.PROVIDERS["google"].refresh("ref-1", "client-1")
-        sent = http.call_args[1]["data"]
-        self.assertNotIn(b"client_secret", sent)
-        self.assertIn(b"client_id=client-1", sent)
+        sent = post.call_args[0][1]
+        self.assertNotIn("client_secret", sent)
+        self.assertEqual(sent["client_id"], "client-1")
         self.assertEqual(tokens["access_token"], "new")
+
+    def test_refresh_invalid_grant_marks_needs_reauth(self):
+        store = self._store()
+        with unittest.mock.patch.object(self.cb.PROVIDERS["google"], "refresh",
+                                         side_effect=self.cb.CloudBackupError(
+                                             "The service refused the token request: invalid_grant")):
+            with self.assertRaises(self.cb.CloudBackupError) as caught:
+                self.cb.PROVIDERS["google"].fresh_credentials(
+                    {"access_token": "old", "refresh_token": "ref", "expiry": time.time() - 10},
+                    "client-1", token_store=store)
+        self.assertIn("Connect Google Drive", str(caught.exception))
+        self.assertTrue(store.needs_reauth())
+
+    def test_refresh_success_saves_and_clears_needs_reauth(self):
+        store = self._store()
+        store.set_needs_reauth()
+        with unittest.mock.patch.object(self.cb.PROVIDERS["google"], "refresh",
+                                         return_value={"access_token": "new", "expires_in": 3600}):
+            result = self.cb.PROVIDERS["google"].fresh_credentials(
+                {"access_token": "old", "refresh_token": "ref", "expiry": time.time() - 10},
+                "client-1", token_store=store)
+        self.assertEqual((result["access_token"], result["refresh_token"]), ("new", "ref"))
+        self.assertFalse(store.needs_reauth())
+        self.assertEqual(store.load_tokens()["access_token"], "new")
 
     def test_google_upload_prunes_older_copies(self):
         calls = []
