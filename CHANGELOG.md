@@ -2,6 +2,13 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.62.0 – 2026-12-23
+- **Cloud backup: every install uses its own Google client.** Paste your own
+  Client ID, Client secret and Redirect URI in Settings → General → Cloud
+  backup, click Save, then Connect. The built-in / environment-variable
+  client support from 1.61.0–1.61.1 is removed, so no shared app or secret
+  is shipped with macenc.
+
 ## 1.61.1 – 2026-12-23
 - **Cloud backup: the built-in client ID can come from the server environment
   too** (`MACENC_GOOGLE_CLIENT_ID`), so the maintainer's own Google app never

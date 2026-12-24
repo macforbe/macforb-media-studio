@@ -72,12 +72,10 @@ class GoogleDriveProvider(CloudProvider):
         return {"id": uploaded["id"], "name": name, "pruned": pruned}
 
 
-# Built-in client ID for this provider, set once by the maintainer from the
-# Google Cloud Console (a "Web application" client, Drive API enabled, consent
-# screen published). The client ID is a public identifier, so it is safe in the
-# repo; the client secret is NOT: set MACENC_GOOGLE_CLIENT_SECRET on the
-# server instead. With both in place, users just sign in — no fields to fill.
-# Leave this empty and users paste their own ID and secret instead.
+# Built-in client ID for this provider. Leave empty (the default): every
+# install pastes its own Client ID and secret in Settings. Only set this if
+# you deliberately run a shared client; the secret still never goes in a
+# provider file.
 BUILTIN_CLIENT_ID = ""
 
 PROVIDER = GoogleDriveProvider()
