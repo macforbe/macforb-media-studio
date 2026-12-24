@@ -588,6 +588,20 @@ class TestCloudBackup(MacencTest):
         self.assertEqual((query["client_id"], query["redirect_uri"]),
                          ("builtin-id", "https://encode.macforbe.com/api/cloud-backup/callback"))
 
+    def test_server_provided_id_and_secret_from_environment(self):
+        # The maintainer's own client, set only on their server: no fields, no repo entry.
+        (core.DATA / "config.json").write_text(json.dumps({"cloud_backup": {"enabled": True}}))
+        with unittest.mock.patch.dict(os.environ, {"MACENC_GOOGLE_CLIENT_ID": "env-id",
+                                                    "MACENC_GOOGLE_CLIENT_SECRET": "env-secret"}):
+            self.assertEqual(self.feature._effective_client_id({}), "env-id")
+            self.assertTrue(self.feature._builtin({}))
+            self.feature.validate({"enabled": True, "provider": "google"}, {})
+            code, body = self.feature.api_connect(
+                {}, {"Host": "encode.macforbe.com", "X-Forwarded-Proto": "https"})
+        self.assertEqual(code, 302)
+        query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(body.headers[0][1]).query))
+        self.assertEqual(query["client_id"], "env-id")
+
     def test_effective_client_secret_prefers_settings_over_environment(self):
         with unittest.mock.patch.dict(os.environ, {"MACENC_GOOGLE_CLIENT_SECRET": "from-env"}):
             self.assertEqual(self.feature._effective_client_secret({"client_secret": "from-settings"}),

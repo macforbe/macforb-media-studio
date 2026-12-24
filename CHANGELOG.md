@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.61.1 – 2026-12-23
+- **Cloud backup: the built-in client ID can come from the server environment
+  too** (`MACENC_GOOGLE_CLIENT_ID`), so the maintainer's own Google app never
+  has to be committed in the provider file. Downstream installs get no
+  client ID at all and paste their own, as before.
+
 ## 1.61.0 – 2026-12-23
 - **Cloud backup can be sign-in only.** When a built-in Google client ID is
   set in the provider file, the client secret is taken from the server-side

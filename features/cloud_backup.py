@@ -54,26 +54,36 @@ def _settings(cfg=None):
 
 
 def _effective_client_id(section):
-    """The user's own client ID if they pasted one, else the built-in one."""
+    """The pasted client ID, else the server's MACENC_GOOGLE_CLIENT_ID, else the built-in one.
+
+    A client ID is a public identifier, so it may be committed; but taking it
+    from the server environment too means the maintainer's own ID never has
+    to be shipped in the repo at all.
+    """
+    import os
     import cloud_backup
-    return (section.get("client_id") or "").strip() or cloud_backup.BUILTIN_CLIENT_IDS.get(section.get("provider", "google"), "")
+    return ((section.get("client_id") or "").strip()
+            or os.environ.get("MACENC_GOOGLE_CLIENT_ID", "").strip()
+            or cloud_backup.BUILTIN_CLIENT_IDS.get(section.get("provider", "google"), ""))
 
 
 def _effective_client_secret(section):
     """The pasted secret if there is one, else the server-side MACENC_GOOGLE_CLIENT_SECRET.
 
-    The secret is never committed: a built-in client ID in a provider file is a
-    public identifier, so its secret lives only in this server's environment
-    (or the Settings field, saved server-side) and users just sign in.
+    The secret is never committed: it lives only in this server's environment
+    (or the Settings field, saved server-side), so a server-provided client ID
+    still means users just sign in.
     """
     import os
     return (section.get("client_secret") or "").strip() or os.environ.get("MACENC_GOOGLE_CLIENT_SECRET", "").strip()
 
 
 def _builtin(section):
-    """True when a built-in client ID is set for this provider (sign-in only)."""
+    """True when a server-provided client ID is set (env var or provider file): sign-in only."""
+    import os
     import cloud_backup
-    return bool(cloud_backup.BUILTIN_CLIENT_IDS.get(section.get("provider", "google"), ""))
+    return bool(os.environ.get("MACENC_GOOGLE_CLIENT_ID", "").strip()
+                or cloud_backup.BUILTIN_CLIENT_IDS.get(section.get("provider", "google"), ""))
 
 
 def _redirect_uri(section, headers=None):
