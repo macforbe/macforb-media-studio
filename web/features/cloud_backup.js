@@ -4,8 +4,10 @@
    for it (MutationObserver) and adds one row; ids start with "cbk" so they
    stay unique on the page. */
 (function () {
+  var configured = false;   // last known from /api/cloud-backup: all three client fields set
   function refreshStatus(box) {
     api("/api/cloud-backup").then(function (d) {
+      configured = !!d.configured;
       box.textContent = d.needs_reauth
         ? "Google refused the saved sign-in (it may have been revoked). Click Connect Google Drive to sign in again."
         : d.connected
@@ -32,7 +34,7 @@
         }
       }
       var connect = document.getElementById("cbkConnect");
-      if (connect) connect.classList.toggle("hidden", (d.connected && !d.needs_reauth) || !d.configured);
+      if (connect) connect.classList.toggle("hidden", d.connected && !d.needs_reauth);   // always shown until connected
       var disconnect = document.getElementById("cbkDisconnect");
       if (disconnect) disconnect.classList.toggle("hidden", !d.connected);
       var upload = document.getElementById("cbkUpload");
@@ -54,11 +56,11 @@
     setupBox.id = "cbkSetup";
     setupBox.className = "help hidden";
     setupBox.style.flex = "1 1 100%";
-    var connect = document.createElement("a");
+    var connect = document.createElement("button");
     connect.id = "cbkConnect";
+    connect.type = "button";
     connect.className = "primary";
-    connect.href = "/api/cloud-backup/connect";
-    connect.textContent = "Connect Google Drive";
+    connect.textContent = "Connect Google Drive ↗";
     var upload = document.createElement("button");
     upload.id = "cbkUpload";
     upload.type = "button";
@@ -70,6 +72,15 @@
     row.append(status, setupBox, connect, upload, disconnect);
     card.appendChild(row);
     refreshStatus(status);
+    connect.addEventListener("click", function () {
+      if (!configured) {
+        toast("Paste in the Client ID, Client secret and Redirect URI above, click Save, then Connect again.");
+        setupBox.classList.remove("hidden");
+        setupBox.scrollIntoView({behavior: "smooth", block: "center"});
+        return;
+      }
+      window.location.href = "/api/cloud-backup/connect";   // Google sign-in, then back here
+    });
     upload.addEventListener("click", function () {
       upload.disabled = true;
       api("/api/cloud-backup/upload", {}).then(function (r) { toast(r.message); refreshStatus(status); })

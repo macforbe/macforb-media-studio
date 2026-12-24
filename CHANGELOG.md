@@ -2,6 +2,13 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.60.2 – 2026-12-23
+- **Cloud backup: the Connect Google Drive button is always visible now.**
+  It was hidden until the Client ID, secret and Redirect URI were set, so
+  there was nothing to click. It now shows at all times (until connected);
+  clicking it before the fields are saved points straight at the setup
+  steps instead of erroring.
+
 ## 1.60.1 – 2026-12-23
 - **Cloud backup shows "Reconnect" when Google refuses the saved sign-in**
   (revoked or expired). The card now says so and offers Connect again,
