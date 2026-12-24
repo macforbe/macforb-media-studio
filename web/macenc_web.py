@@ -12,7 +12,7 @@ create the account. The password is stored hashed (scrypt) in web/auth.json.
 Only the Python standard library is used.
 """
 import base64, copy, datetime as dt, hashlib, hmac, http.server, ipaddress, json, os, re, secrets
-import smtplib, socketserver, ssl, subprocess, sys, threading, time, urllib.parse
+import inspect, smtplib, socketserver, ssl, subprocess, sys, threading, time, urllib.parse
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -1687,7 +1687,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         feature_route = features.route("GET", path)
         if feature_route:                     # a route of a feature in features/ (logged-in users only)
             try:
-                result = feature_route(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
+                # Handlers that ask for it also get the request headers (e.g. Host, for OAuth redirects).
+                call_args = [urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)]
+                if len(inspect.signature(feature_route).parameters) >= 2:
+                    call_args.append(self.headers)
+                result = feature_route(*call_args)
                 code = 200
                 if isinstance(result, tuple):     # (status, body): a redirect, e.g. an OAuth login (1.56.0)
                     code, result = result

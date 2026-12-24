@@ -2,6 +2,15 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.61.0 – 2026-12-23
+- **Cloud backup can be sign-in only.** When a built-in Google client ID is
+  set in the provider file, the client secret is taken from the server-side
+  `MACENC_GOOGLE_CLIENT_SECRET` environment variable (never committed) and
+  the redirect URI is derived from the address you connect from. The card
+  then shows just "Connect Google Drive" — no Client ID, secret or
+  Redirect URI fields to fill. Installs without a built-in client still paste
+  their own, as before.
+
 ## 1.60.2 – 2026-12-23
 - **Cloud backup: the Connect Google Drive button is always visible now.**
   It was hidden until the Client ID, secret and Redirect URI were set, so

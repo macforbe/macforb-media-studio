@@ -573,6 +573,27 @@ class TestCloudBackup(MacencTest):
         with self.assertRaises(ValueError):
             self.feature.api_connect({})   # nothing pasted in this test's config
 
+    def test_builtin_client_uses_env_secret_and_derived_redirect(self):
+        # No fields pasted: the built-in ID plus a server-side secret is enough,
+        # and the redirect URI comes from the address the request came in on.
+        (core.DATA / "config.json").write_text(json.dumps({"cloud_backup": {"enabled": True}}))
+        with unittest.mock.patch.dict(self.cb.BUILTIN_CLIENT_IDS, {"google": "builtin-id"}), \
+             unittest.mock.patch.dict(os.environ, {"MACENC_GOOGLE_CLIENT_SECRET": "env-secret"}):
+            self.feature.validate({"enabled": True, "provider": "google"}, {})
+            code, body = self.feature.api_connect(
+                {}, {"Host": "encode.macforbe.com", "X-Forwarded-Proto": "https"})
+            self.assertTrue(self.feature.api_status({})["builtin"])
+        self.assertEqual(code, 302)
+        query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(body.headers[0][1]).query))
+        self.assertEqual((query["client_id"], query["redirect_uri"]),
+                         ("builtin-id", "https://encode.macforbe.com/api/cloud-backup/callback"))
+
+    def test_effective_client_secret_prefers_settings_over_environment(self):
+        with unittest.mock.patch.dict(os.environ, {"MACENC_GOOGLE_CLIENT_SECRET": "from-env"}):
+            self.assertEqual(self.feature._effective_client_secret({"client_secret": "from-settings"}),
+                             "from-settings")
+            self.assertEqual(self.feature._effective_client_secret({}), "from-env")
+
     def test_callback_rejects_bad_state_without_login(self):
         code, body = self.feature.api_callback({"state": ["nope"]}, False, {})
         self.assertEqual(code, 200)   # public route: no session cookie survives the provider redirect

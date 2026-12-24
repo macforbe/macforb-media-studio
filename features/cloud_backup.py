@@ -59,10 +59,47 @@ def _effective_client_id(section):
     return (section.get("client_id") or "").strip() or cloud_backup.BUILTIN_CLIENT_IDS.get(section.get("provider", "google"), "")
 
 
-def _configured(section):
-    """True when the client ID, secret and redirect URI are all in place."""
-    return bool(_effective_client_id(section) and (section.get("client_secret") or "").strip()
-                and (section.get("redirect_uri") or "").strip())
+def _effective_client_secret(section):
+    """The pasted secret if there is one, else the server-side MACENC_GOOGLE_CLIENT_SECRET.
+
+    The secret is never committed: a built-in client ID in a provider file is a
+    public identifier, so its secret lives only in this server's environment
+    (or the Settings field, saved server-side) and users just sign in.
+    """
+    import os
+    return (section.get("client_secret") or "").strip() or os.environ.get("MACENC_GOOGLE_CLIENT_SECRET", "").strip()
+
+
+def _builtin(section):
+    """True when a built-in client ID is set for this provider (sign-in only)."""
+    import cloud_backup
+    return bool(cloud_backup.BUILTIN_CLIENT_IDS.get(section.get("provider", "google"), ""))
+
+
+def _redirect_uri(section, headers=None):
+    """The redirect URI to use: the pasted one, or derived from the address this
+    request came in on when a built-in client is set (nothing to type)."""
+    if (section.get("redirect_uri") or "").strip():
+        return section["redirect_uri"].strip()
+    if not _builtin(section) or not headers:
+        return ""
+    host = (headers.get("Host") or "").strip()
+    if not host:
+        return ""
+    scheme = (headers.get("X-Forwarded-Proto") or "").strip().lower()
+    if scheme not in ("http", "https"):
+        scheme = "http" if host.split(":")[0] in ("127.0.0.1", "localhost") else "https"
+    return f"{scheme}://{host}/api/cloud-backup/callback"
+
+
+def _configured(section, headers=None):
+    """True when the client ID, secret and redirect URI are all in place.
+
+    With a built-in client ID the redirect URI is derived from the request, so
+    the secret alone decides whether Connect works.
+    """
+    return bool(_effective_client_id(section) and _effective_client_secret(section)
+                and _redirect_uri(section, headers))
 
 
 def _redirect(location):
@@ -81,9 +118,11 @@ def validate(section, cfg):
         raise ValueError("Pick a cloud backup service from the drop-down.")
     if not _effective_client_id(section):
         raise ValueError("Cloud backup: enter the client ID from the Google Cloud Console first.")
-    if not (section.get("client_secret") or "").strip():
-        raise ValueError("Cloud backup: enter the client secret from the Google Cloud Console first.")
+    if not _effective_client_secret(section):
+        raise ValueError("Cloud backup: enter the client secret, or set MACENC_GOOGLE_CLIENT_SECRET on the server first.")
     redirect_uri = (section.get("redirect_uri") or "").strip()
+    if not redirect_uri and _builtin(section):
+        return   # derived from the address the user connects from; nothing to type
     if not redirect_uri:
         raise ValueError("Cloud backup: enter the redirect URI (it must match the Google Cloud Console exactly).")
     parsed = _parse(redirect_uri)
@@ -115,7 +154,7 @@ def api_status(query):
                           for provider_id in cloud_backup.provider_ids()],
             "provider": section.get("provider", "google"), "enabled": bool(section.get("enabled")),
             "connected": bool(store.load_tokens()), "needs_reauth": bool(store.needs_reauth()),
-            "client_id_set": bool(_effective_client_id(section)),
+            "client_id_set": bool(_effective_client_id(section)), "builtin": _builtin(section),
             "configured": _configured(section), "setup": setup,
             "pending": ({"verification_url": pending.get("verification_url", ""),
                         "verification_url_complete": pending.get("verification_url_complete", ""),
@@ -124,16 +163,19 @@ def api_status(query):
             "last": float(last) if last else None, "last_file": last_file or ""}
 
 
-def api_connect(query):
+def api_connect(query, headers=None):
     """GET /api/cloud-backup/connect (logged in) -> send the browser to Google's login."""
     import cloud_backup
     section = _settings()
-    if not _configured(section):
+    if not _configured(section, headers):
+        if _builtin(section):
+            raise ValueError("The built-in Google client needs its secret on the server: set "
+                             "MACENC_GOOGLE_CLIENT_SECRET and restart macenc, then click Connect again.")
         raise ValueError("Set up the Google client first: follow the setup steps in the card, paste the "
                          "Client ID, Client secret and Redirect URI in, click Save, then click Connect again.")
     try:
         url = cloud_backup.begin_authorization(section.get("provider", "google"), _effective_client_id(section),
-                                               section.get("redirect_uri", ""), _store())
+                                               _redirect_uri(section, headers), _store())
     except cloud_backup.CloudBackupError as error:
         raise ValueError(str(error))
     return _redirect(url)
@@ -152,8 +194,8 @@ def api_callback(query, logged_in, headers):
     section, store = _settings(), _store()
     try:
         cloud_backup.complete_authorization(
-            section.get("provider", "google"), _effective_client_id(section), section.get("client_secret", ""),
-            section.get("redirect_uri", ""), (query.get("code") or [None])[0],
+            section.get("provider", "google"), _effective_client_id(section), _effective_client_secret(section),
+            _redirect_uri(section, headers), (query.get("code") or [None])[0],
             (query.get("state") or [None])[0], store)
     except cloud_backup.CloudBackupError as error:
         body = (f"Cloud backup connection failed: {error}. "
@@ -183,7 +225,7 @@ def _upload_one(cfg, path):
     import macenc_core as core
     section = _settings(cfg)
     result = cloud_backup.upload_backup(section.get("provider", "google"), str(path), path.name,
-                                        _effective_client_id(section), section.get("client_secret", ""),
+                                        _effective_client_id(section), _effective_client_secret(section),
                                         token_store=_store(),
                                         keep=max(1, int(section.get("keep", 14) or 14)),
                                         name_prefix="macenc-backup-")
@@ -272,12 +314,12 @@ FEATURE = Feature(
          "options": _PROVIDER_OPTIONS,
          "help": "One file per service in cloud_providers/ (see that folder's README); only services that can upload are listed."},
         {"key": "client_id", "type": "text", "label": "Client ID",
-         "help": "Google Cloud Console → APIs & Services → Credentials → your Web application client."},
+         "help": "Leave blank to use the built-in client ID, if one is set. Otherwise: Google Cloud Console → APIs & Services → Credentials → your Web application client."},
         {"key": "client_secret", "type": "secret", "label": "Client secret",
-         "help": "Leave empty to keep the saved one. Never share it."},
+         "help": "Leave empty to keep the saved one, or set MACENC_GOOGLE_CLIENT_SECRET on the server instead. Never share it."},
         {"key": "redirect_uri", "type": "url", "label": "Redirect URI",
          "placeholder": "https://encode.macforbe.com/api/cloud-backup/callback",
-         "help": "Copy this address exactly into the client's Authorized redirect URIs. https:// everywhere except 127.0.0.1 / localhost."},
+         "help": "Leave blank to use the built-in client (the address is taken from where you connect). Otherwise copy this exactly into the client's Authorized redirect URIs. https:// everywhere except 127.0.0.1 / localhost."},
         {"key": "keep", "type": "int", "min": 1, "max": 365, "label": "Cloud backups to keep",
          "help": "Older uploaded backups are removed once the upload finishes."},
     ],

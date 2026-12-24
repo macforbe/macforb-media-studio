@@ -4,21 +4,25 @@
    for it (MutationObserver) and adds one row; ids start with "cbk" so they
    stay unique on the page. */
 (function () {
-  var configured = false;   // last known from /api/cloud-backup: all three client fields set
+  var configured = false;   // last known from /api/cloud-backup: client id, secret and redirect URI in place
+  var builtin = false;      // a built-in client ID is set: sign in only, no fields to fill
   function refreshStatus(box) {
     api("/api/cloud-backup").then(function (d) {
       configured = !!d.configured;
+      builtin = !!d.builtin;
       box.textContent = d.needs_reauth
         ? "Google refused the saved sign-in (it may have been revoked). Click Connect Google Drive to sign in again."
         : d.connected
           ? "Connected to " + (d.providers.find(function (p) { return p.id === d.provider; }) || {}).title
             + (d.last ? " · last upload: " + new Date(d.last * 1000).toLocaleString() : " · nothing uploaded yet")
+          : d.builtin && !d.configured
+          ? "Built-in Google client is set, but its secret is missing on the server (MACENC_GOOGLE_CLIENT_SECRET)."
           : !d.configured
           ? "One-time setup needed (about 2 minutes): follow the steps below, paste in the Client ID, Client secret and Redirect URI, click Save, then Connect."
           : "Not connected yet. Click Connect Google Drive — you will be taken to Google to sign in, then brought back here.";
       var setupBox = document.getElementById("cbkSetup");
       if (setupBox) {
-        var showSetup = !d.connected && !d.configured && d.setup;
+        var showSetup = !d.connected && !d.configured && !d.builtin && d.setup;
         setupBox.classList.toggle("hidden", !showSetup);
         if (showSetup) {
           setupBox.innerHTML = "";
@@ -74,9 +78,13 @@
     refreshStatus(status);
     connect.addEventListener("click", function () {
       if (!configured) {
-        toast("Paste in the Client ID, Client secret and Redirect URI above, click Save, then Connect again.");
-        setupBox.classList.remove("hidden");
-        setupBox.scrollIntoView({behavior: "smooth", block: "center"});
+        if (builtin) {
+          toast("The built-in client's secret is missing on the server (MACENC_GOOGLE_CLIENT_SECRET).");
+        } else {
+          toast("Paste in the Client ID, Client secret and Redirect URI above, click Save, then Connect again.");
+          setupBox.classList.remove("hidden");
+          setupBox.scrollIntoView({behavior: "smooth", block: "center"});
+        }
         return;
       }
       window.location.href = "/api/cloud-backup/connect";   // Google sign-in, then back here

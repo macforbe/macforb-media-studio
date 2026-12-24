@@ -22,7 +22,10 @@ upload and the keep-count all follow from it. No edits to `cloud_backup.py`,
    upload `path` as `name`, delete older files starting with `name_prefix`
    keeping only the newest `keep`, return `{"id": ..., "name": name, "pruned": n}`.
 4. Set `BUILTIN_CLIENT_ID` only if you have a shared public client ID; else
-   leave `""` and users paste their own.
+   leave `""` and users paste their own. A client ID is a public identifier,
+   but never put a client secret in a provider file: for a web-server flow
+   the secret comes from the server environment (`MACENC_GOOGLE_CLIENT_SECRET`)
+   or the Settings field, so users just sign in.
 
 Call HTTP through the module (`cloud_backup._http_json(...)`), not a
 from-imported name, so a single patch in tests covers every provider.
