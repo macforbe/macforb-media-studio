@@ -377,6 +377,116 @@ class TestMovedFiles(MacencTest):
         self.assertIn(str(self.old / "A.mkv"), core.read_done())
 
 
+class TestConnections(MacencTest):
+    """1.67.0, features/connections.py: a refused key is noticed, explained, and told once."""
+
+    def setUp(self):
+        super().setUp()
+        import http.server, threading, macenc_features
+        macenc_features.all_features()
+        self.conn = sys.modules["macenc_feature_connections"]
+        self.events = sys.modules["macenc_feature_events"]
+        self.keys = {"Sonarr": "s" * 32, "Bazarr": "b" * 32}
+        self.fail = {}
+        self.urls = {}
+        for name in self.keys:
+            test = self
+
+            class App(http.server.BaseHTTPRequestHandler):
+                app = name
+
+                def log_message(self, *args):
+                    pass
+
+                def do_GET(self):
+                    code = test.fail.get(self.app) or (200 if self.headers.get("X-Api-Key") == test.keys[self.app] else 401)
+                    if not self.path.startswith("/api/v3/" if self.app == "Sonarr" else "/api/system"):
+                        code = 404
+                    body = {"appName": "Sonarr"} if self.app == "Sonarr" else {"data": {"bazarr_version": "1"}}
+                    self.send_response(code)
+                    self.end_headers()
+                    self.wfile.write(json.dumps(body).encode())
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), App)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            self.urls[name] = f"http://127.0.0.1:{server.server_port}"
+        core.STATE.mkdir(exist_ok=True)
+        for file in (self.conn.told_file(), self.events.events_file()):
+            file.unlink(missing_ok=True)
+            self.addCleanup(file.unlink, missing_ok=True)
+        self.conn._last.update(at=0, saved=None, results={}, missed={})
+        self.save(bazarr={"enabled": True, "url": self.urls["Bazarr"], "api_key": self.keys["Bazarr"]},
+                  arr={"radarr": {"url": "", "api_key": ""}, "config_dir": "",
+                       "sonarr": {"url": self.urls["Sonarr"], "api_key": self.keys["Sonarr"]}})
+
+    def save(self, **sections):
+        config = json.loads(core.CONFIG_FILE.read_text())
+        config.update(sections)
+        core.CONFIG_FILE.write_text(json.dumps(config))
+
+    def bazarr(self, **values):
+        self.save(bazarr={"enabled": True, "url": self.urls["Bazarr"], "api_key": self.keys["Bazarr"], **values})
+
+    def problems(self, force=True):
+        return {item["app"]: item for item in self.conn.results(force) if item["problem"]}
+
+    def titles(self):
+        return [event["title"] for event in self.events.read_events()]
+
+    def test_good_keys_are_quiet_and_unused_apps_left_out(self):
+        self.assertEqual([item["app"] for item in self.conn.results()], ["sonarr", "bazarr"])
+        self.assertEqual(self.problems(), {})
+        self.assertEqual(self.titles(), [])
+
+    def test_another_apps_key_is_named_and_the_key_never_shown(self):
+        self.bazarr(api_key=self.keys["Sonarr"])
+        found = self.problems(force=False)["bazarr"]
+        self.assertEqual(found["state"], "key")
+        self.assertIn("That's Sonarr's key", found["text"])
+        everything = json.dumps(self.conn.api_connections({})) + json.dumps(self.events.read_events())
+        self.assertNotIn(self.keys["Sonarr"], everything)
+        self.assertNotIn(self.keys["Bazarr"], everything)
+
+    def test_bell_gets_it_once_and_again_when_fixed(self):
+        self.bazarr(api_key="old")
+        self.problems(), self.problems()
+        self.conn._last.update(at=0, saved=None, results={}, missed={})         # the dashboard restarts
+        self.problems()
+        self.assertEqual(self.titles(), ["Bazarr isn't accepting macenc's key"])
+        self.bazarr()
+        self.assertEqual(self.problems(force=False), {})                        # a new key is checked at once
+        self.assertEqual(self.titles()[1:], ["Bazarr is connected again"])
+
+    def test_offline_needs_two_misses(self):
+        self.fail["Bazarr"] = 503
+        self.assertEqual(self.problems(), {})
+        self.assertEqual(self.problems()["bazarr"]["state"], "offline")
+        self.fail.clear()
+        self.assertEqual(self.problems(), {})
+        self.assertEqual(len(self.titles()), 2)
+
+    def test_address_of_another_app(self):
+        self.bazarr(url=self.urls["Sonarr"])
+        self.assertEqual(self.problems()["bazarr"]["state"], "address")
+
+    def test_switched_off_is_not_checked(self):
+        self.bazarr(api_key="old")
+        self.problems()
+        self.bazarr(api_key="old", enabled=False)
+        self.assertEqual(self.problems(), {})
+        self.assertEqual(self.conn.told(), {})
+
+    def test_test_buttons(self):
+        self.bazarr(api_key="old")
+        self.assertFalse(self.conn.api_test({"app": "bazarr"})["ok"])
+        self.assertTrue(self.conn.api_test({"app": "bazarr", "key": self.keys["Bazarr"]})["ok"])
+        self.assertEqual(json.loads(core.CONFIG_FILE.read_text())["bazarr"]["api_key"], "old")     # testing saves nothing
+        self.assertEqual(self.conn.api_arr_test({})["message"], "Radarr isn't set up. Sonarr is connected.")
+        with self.assertRaises(ValueError):
+            self.conn.api_test({"app": "bazarr", "url": "file:///etc/passwd"})
+
+
 class TestTryItFirst(MacencTest):
     """1.66.0, features/simple.py: only the test files are encoded, their originals are always kept, undo works."""
 

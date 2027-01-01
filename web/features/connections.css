@@ -1,0 +1,6 @@
+.conn-warn { border-color: #ff9f0a; margin-bottom: 16px; }
+.conn-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.conn-row p { margin: 4px 0 0; } .conn-row button { flex: none; }
+.conn-result { margin: 8px 0 0; } .conn-result:empty { display: none; }
+.conn-good { color: #30d158; } .conn-bad { color: #ff9f0a; }
+@media (max-width: 640px) { .conn-row { flex-direction: column; align-items: stretch; } }

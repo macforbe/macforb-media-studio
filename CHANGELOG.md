@@ -2,6 +2,18 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.67.0 – 2026-12-31
+- **Key warnings.** When Plex, Radarr, Sonarr, Lidarr or Bazarr stops accepting
+  macenc's key, Home says so in plain words, with a button to the right
+  settings. The bell gets it once too, and once more when it works again. It
+  also spots another app's key pasted by mistake, a wrong address, and an app
+  that isn't running.
+- **Test buttons for Bazarr and Lidarr** check the key before you save it. The
+  Radarr / Sonarr and Plex tests now explain what's wrong.
+- **Corrected:** macenc said Bazarr re-syncs subtitles after an encode. It only
+  tells Bazarr to look at the title again; subtitle timing isn't changed.
+- **Fixed:** pop-up messages were hard to read in the light theme.
+
 ## 1.66.0 – 2026-12-31
 - **Simple view.** One friendly page: the space you've saved, what macenc is
   doing, Start/Pause, and one picture choice (Best picture, Balanced, Smallest

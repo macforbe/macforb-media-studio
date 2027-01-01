@@ -112,7 +112,7 @@
   .auth .card { padding: 32px 28px; display: grid; gap: 12px; box-shadow: var(--shadow); }
   .auth h1 { font-size: 26px; font-weight: 700; letter-spacing: -.5px; margin: 0; }
   .err { color: var(--bad); min-height: 18px; font-size: 13px; }
-  #toast { position: fixed; right: 20px; bottom: 20px; background: rgba(40,42,48,.85); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
+  #toast { color: #f5f5f7; position: fixed; right: 20px; bottom: 20px; background: rgba(40,42,48,.85); -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
     border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; max-width: 420px; display: none; white-space: pre-wrap; z-index: 10; box-shadow: var(--shadow); }
   .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--panel2); color: var(--muted); margin-left: 6px; }
   .gpuuse { color: var(--good); font-size: 12px; font-weight: 600; }

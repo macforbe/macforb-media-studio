@@ -2,7 +2,7 @@
 """Install guides for the optional apps macenc works with, and a ready-made Docker file for them.
 
 None of these apps is required: macenc encodes the folders you give it on its own. Each app adds something
-(new downloads queued at once, subtitles re-synced, Plex rescanned). The Setup wizard and the Requirements tab
+(new downloads queued at once, Bazarr told about new files, Plex rescanned). The Setup wizard and the Requirements tab
 show these guides; the wizard can also write a docker-compose.yml with the apps the user ticks, filled in with
 their own folders, so the movie and TV paths are the same inside the containers as on this PC (no path mapping).
 
@@ -120,7 +120,7 @@ APPS = {
     "bazarr": {
         "name": "Bazarr", "kind": "Subtitles",
         "what": "Downloads missing subtitles for everything in Radarr and Sonarr, in the languages you choose.",
-        "why": "After each re-encode macenc asks it to rescan the title and re-sync its subtitles to the new file.",
+        "why": "After each re-encode macenc asks it to look at the title again, so it knows the new file.",
         "port": 6767, "link": "https://wiki.bazarr.media/",
         "service": """  bazarr:
     image: lscr.io/linuxserver/bazarr:latest

@@ -1,6 +1,6 @@
 """Bazarr (subtitles), as a feature (moved here in 1.25.0 from macenc_requirements.py, arr_extras.py and macenc_web.py).
 
-After each re-encode, asks Bazarr to rescan that movie or show and re-sync its subtitles to the new file.
+After each re-encode, asks Bazarr to look at that movie or show again, so it knows the new file.
 Adds: settings card (Integrations), Requirements line with its on/off switch, and the after_encode hook.
 """
 import urllib.error, urllib.parse, urllib.request
@@ -38,7 +38,8 @@ def validate(section, cfg):
 
 
 def after_encode(path, cfg):
-    """Ask Bazarr to rescan the movie/show the new file belongs to, then re-sync its subtitles."""
+    """Ask Bazarr to look again at the movie/show the new file belongs to: its subtitle files, then its details.
+    ("sync" here means with Radarr/Sonarr; it doesn't change subtitle timing. An encode keeps the length.)"""
     bazarr = cfg.get("bazarr") or {}
     if not bazarr.get("enabled") or not bazarr.get("url") or not bazarr.get("api_key"):
         return []
@@ -60,8 +61,8 @@ def after_encode(path, cfg):
 
 ADVICE = ("Recommended if you use subtitles. Bazarr downloads missing subtitles for everything in Radarr and Sonarr, "
           "in the languages you choose, and Plex shows them. A re-encode replaces the video file, and subtitles are "
-          "matched to the exact file: with this switched on, macenc asks Bazarr to rescan and re-sync each title's "
-          "subtitles right after its encode, so they stay in time.")
+          "matched to the exact file: with this switched on, macenc asks Bazarr to look at each title again right after "
+          "its encode, so it knows the new file. Subtitle timing isn't changed.")
 STEPS = [
     "Easiest is Docker, next to Radarr and Sonarr (same Docker network if they run in Docker):",
     "docker run -d --name bazarr --restart unless-stopped -p 6767:6767 -e PUID=1000 -e PGID=1000 "
@@ -113,8 +114,8 @@ def toggle(turn_on):
 
 FEATURE = Feature(
     name="bazarr", title="Bazarr",
-    description=("Bazarr finds subtitles for Radarr/Sonarr. After a file is replaced, macenc asks it to rescan that movie or "
-                 "show and to re-sync its subtitles to the new file, so their timing stays right. Does nothing until Bazarr "
+    description=("Bazarr finds subtitles for Radarr/Sonarr. After a file is replaced, macenc asks it to look at that movie or "
+                 "show again, so it knows the new file. Subtitle timing isn't changed. Does nothing until Bazarr "
                  "is installed: the Requirements page checks for it and shows how to install it."),
     settings="bazarr", defaults={"enabled": False, "url": DEFAULT_URL, "api_key": ""},
     fields=[

@@ -12,7 +12,7 @@ create the account. The password is stored hashed (scrypt) in web/auth.json.
 Only the Python standard library is used.
 """
 import base64, copy, datetime as dt, hashlib, hmac, http.server, ipaddress, json, os, re, secrets
-import smtplib, socketserver, ssl, subprocess, sys, threading, time, urllib.parse
+import smtplib, socketserver, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -2007,7 +2007,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     cfg["plex"]["token"] = data["token"].strip()
                 if not cfg["plex"]["token"]:
                     raise ValueError("Enter the Plex token first.")
-                sections = core.plex_sections(cfg)
+                try:
+                    sections = core.plex_sections(cfg)
+                except urllib.error.HTTPError as error:
+                    if error.code in (401, 403):
+                        raise ValueError("Plex isn't accepting that token. Sign in with Plex again to get a new one.")
+                    raise
                 covered = [f for f in core.watch_folders()
                            if any(f == location or f.startswith(location.rstrip("/") + "/") or location.startswith(f + "/")
                                   for section in sections for location in section["locations"])]
@@ -2067,21 +2072,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if cfg["ai"]["searxng"]:
                     message += f". SearXNG: {len(ai.search(cfg, 'test'))} results."
                 return self.send(200, {"message": message})
-            if path == "/api/arr/test":
-                import arr_notify
-                cfg = core.load_config()
-                results = []
-                for app in ("radarr", "sonarr"):
-                    key = arr_notify.api_key(cfg, app)
-                    if not key or not cfg["arr"][app]["url"]:
-                        results.append(f"{app.title()}: not set up")
-                        continue
-                    try:
-                        count = len(arr_notify.call(cfg["arr"][app]["url"], key, arr_notify.APPS[app][0]))
-                        results.append(f"{app.title()}: connected, {count} {'movies' if app == 'radarr' else 'series'}")
-                    except Exception as e:
-                        results.append(f"{app.title()}: {type(e).__name__}: {e}"[:120])
-                return self.send(200, {"message": ". ".join(results) + "."})
             if path == "/api/mail/test":
                 send_mail(*build_report_email())
                 return self.send(200, {"message": "Test email sent. Check your inbox (and spam folder)."})
