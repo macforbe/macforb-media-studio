@@ -661,6 +661,7 @@ class TestCheckup(MacencTest):
     def doubles(self):
         return [[os.path.relpath(item["path"], self.root) for item in group["files"]] for group in self.cu.duplicates()]
 
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg (GitHub's test machine has none)")
     def test_videos(self):
         good = str(self.root / "good.mkv")
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24", "-f", "lavfi", "-i", "sine", "-t", "60",
