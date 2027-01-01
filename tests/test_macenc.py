@@ -629,6 +629,152 @@ X
         self.assertFalse((folder / "held").exists())
 
 
+class TestCheckup(MacencTest):
+    """1.69.0, features/checkup.py: damaged videos, duplicates, drives, and another try for files given up on."""
+
+    def setUp(self):
+        super().setUp()
+        import macenc_features
+        macenc_features.all_features()
+        self.cu = sys.modules["macenc_feature_checkup"]
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        config = json.loads(core.CONFIG_FILE.read_text())
+        config["watch_folders"] = {"movies": [str(self.root / "movies")], "tv": [str(self.root / "tv")], "music": []}
+        core.CONFIG_FILE.write_text(json.dumps(config))
+        core.STATE.mkdir(exist_ok=True)
+        for file in (core.DONE, core.SKIPPED):
+            file.unlink(missing_ok=True)
+            self.addCleanup(file.unlink, missing_ok=True)
+        with self.cu.db() as con:
+            con.executescript("DELETE FROM checkup; DELETE FROM checkup_space; DELETE FROM checkup_keep; DELETE FROM meta WHERE key LIKE 'checkup_%'")
+        self.cu._files.update(at=0, folders=None, items=[])
+
+    def add(self, name, content=b"x"):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        self.cu._files["at"] = 0
+        return str(path)
+
+    def doubles(self):
+        return [[os.path.relpath(item["path"], self.root) for item in group["files"]] for group in self.cu.duplicates()]
+
+    def test_videos(self):
+        good = str(self.root / "good.mkv")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24", "-f", "lavfi", "-i", "sine", "-t", "60",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-g", "48", "-c:a", "aac", good], check=True)
+        data = pathlib.Path(good).read_bytes()
+        self.assertEqual(self.cu.check_video(good), ("ok", ""))
+        state, detail = self.cu.check_video(self.add("cut.mkv", data[:len(data) // 2]))
+        self.assertEqual(state, "short")
+        self.assertRegex(detail, r"^It stops after 0:\d\d of 1:00")
+        self.assertEqual(self.cu.check_video(self.add("junk.mkv", b"not a video" * 999))[0], "broken")
+        hurt = bytearray(data)
+        for at in range(len(data) // 2, len(data) // 2 + 60000, 400):
+            hurt[at:at + 40] = bytes(40)
+        self.assertIn(self.cu.check_video(self.add("hurt.mkv", bytes(hurt)))[0], ("glitch", "short"))
+
+    def test_harmless_messages_are_no_errors(self):
+        answer = unittest.mock.Mock(stdout="frame=144\nout_time_us=6000000\n", stderr="[null @ 0x1] Application provided invalid, non "
+                                    "monotonically increasing dts to muxer in stream 0: 1 >= 1\n[h264 @ 0x2] error while decoding MB 1 2\n")
+        with unittest.mock.patch.object(self.cu.subprocess, "run", lambda *a, **k: answer):
+            self.assertEqual(self.cu.play("x"), (6.0, ["[h264 @ 0x2] error while decoding MB 1 2"]))
+
+    def test_result_is_forgotten_when_the_file_changes(self):
+        path = self.add("movies/Film (2020)/Film (2020).mkv")
+        self.assertEqual(self.cu.next_video(), path)
+        self.cu.save_result(path, "ok", "")
+        self.assertIsNone(self.cu.next_video())
+        self.add("movies/Film (2020)/Film (2020).mkv", b"new file")
+        self.assertEqual(self.cu.next_video(), path)
+
+    def test_duplicates(self):
+        big, small = b"x" * 90, b"x" * 40
+        self.add("movies/Dune (2021)/Dune (2021) 2160p.mkv", big)
+        self.add("movies/old/Dune (2021) {tmdb-1}/Dune (2021).mp4", small)
+        self.add("movies/Dune (1984)/Dune (1984).mkv")                                   # another film
+        self.add("movies/Alien (1979)/Alien (1979) Theatrical.mkv")                      # another cut
+        self.add("movies/Alien (1979)/Alien (1979) Director's Cut.mkv")
+        self.add("movies/Alien (1979)/Trailers/Alien (1979).mkv")
+        self.add("tv/anime/JoJo (2012)/Season 4/JoJo - S04E08 - A.mkv", big)
+        self.add("tv/JoJo {tvdb-1}/Season 4/JoJo - S04E08 - B.mkv", small)
+        self.add("tv/JoJo {tvdb-1}/Season 4/JoJo - S04E08-E09 - C.mkv")                  # a double episode
+        self.add("tv/Ghosts (2019)/Season 1/Ghosts - S01E01.mkv")                        # two shows, one name
+        self.add("tv/Ghosts (2021)/Season 1/Ghosts - S01E01.mkv")
+        self.add("tv/Ghosts/Season 1/Ghosts - S01E01.mkv")
+        os.link(self.root / "movies/Dune (1984)/Dune (1984).mkv", self.root / "movies/Dune (1984)/Dune (1984) b.mkv")   # no extra space
+        self.assertEqual(sorted(self.doubles()), [
+            ["movies/Dune (2021)/Dune (2021) 2160p.mkv", "movies/old/Dune (2021) {tmdb-1}/Dune (2021).mp4"],
+            ["tv/anime/JoJo (2012)/Season 4/JoJo - S04E08 - A.mkv", "tv/JoJo {tvdb-1}/Season 4/JoJo - S04E08 - B.mkv"]])
+        self.assertEqual(self.cu.duplicates()[0]["extra"], 40)
+        for group in self.cu.duplicates():
+            self.cu.api_keep({"name": group["name"]})
+        self.assertEqual(self.doubles(), [])
+
+    def test_another_try_only_for_files_that_play(self):
+        fine, bad, encoded = (self.add(f"movies/{name} (2020)/{name} (2020).mkv") for name in ("Fine", "Bad", "Encoded"))
+        small = self.add("movies/Small (2020)/Small (2020).mkv")
+        core.SKIPPED.write_text(f"\tprobe failed\n\tprobe failed\n{fine}\tffmpeg failed\n{bad}\tffmpeg failed (rc=1)\n"
+                                f"{encoded}\tduration mismatch\n{small}\tsaving <15%\n")
+        core.DONE.write_text(f"{encoded}\t10\t5\n")
+        for path, state in ((fine, "ok"), (bad, "broken"), (encoded, "ok"), (small, "ok")):
+            self.cu.save_result(path, state, "")
+        self.assertEqual([item["path"] for item in self.cu.api_checkup({})["retry"]], [fine])
+        with self.assertRaises(ValueError):
+            self.cu.api_retry({"path": bad})
+        self.cu.tick()
+        self.assertNotIn("", core.read_skipped())
+        self.cu.api_retry({})
+        self.assertEqual([item["file"] for item in core.queue_items()], [fine])
+        self.assertEqual(list(core.read_skipped()), [bad, encoded, small])
+        self.assertTrue(core.SKIPPED.read_text().endswith("%\n"))                        # the next line still starts on its own
+        self.assertEqual(self.cu.api_checkup({})["retry"], [])
+
+    def test_runs_in_the_background_until_done_or_paused(self):
+        for i in range(3):
+            self.add(f"movies/Film {i} (2020)/Film {i} (2020).mkv")
+        seen = []
+
+        def check(path):
+            seen.append(path)
+            if len(seen) == 2:
+                self.cu.api_run({"on": False})
+            return "ok", ""
+        with unittest.mock.patch.object(self.cu, "check_video", check):
+            self.cu.start_work()
+            self.assertEqual(seen, [])                                                    # off until someone starts it
+            self.cu.api_run({"on": True})
+            self.cu._work["thread"].join(20)
+            self.assertEqual(len(seen), 2)
+            self.cu.api_run({"on": True})
+            self.cu._work["thread"].join(20)
+        answer = self.cu.api_checkup({})
+        self.assertEqual((answer["checked"], answer["total"], len(set(seen))), (3, 3, 3))
+
+    def test_drive_forecast(self):
+        self.add("movies/Film (2020)/Film (2020).mkv")
+        (self.root / "tv").mkdir()
+        gigabyte = 10 ** 9
+        space = unittest.mock.Mock(f_bavail=200 * gigabyte, f_frsize=1, f_blocks=1000 * gigabyte)
+        with unittest.mock.patch.object(self.cu.os, "statvfs", lambda folder: space):
+            drive = self.cu.drives()[0]
+            self.assertIsNone(drive["days_left"])                                         # no notes yet: no guess
+            day = self.cu.day_text(time.time() - 10 * 86400)
+            with self.cu.db() as con:
+                con.execute("INSERT INTO checkup_space VALUES(?,?,?)", (day, drive["drive"], 400 * gigabyte))
+            drive = self.cu.drives()[0]
+            self.assertAlmostEqual(drive["days_left"], 10, delta=1.5)
+            self.assertEqual(drive["state"], "bad")
+            events = sys.modules["macenc_feature_events"]
+            events.events_file().unlink(missing_ok=True)
+            self.cu.note_space()
+            self.cu.note_space()
+            self.assertEqual(len(events.read_events()), 1)
+            self.assertIn("is filling up", events.read_events()[0]["title"])
+
+
 class TestTryItFirst(MacencTest):
     """1.66.0, features/simple.py: only the test files are encoded, their originals are always kept, undo works."""
 

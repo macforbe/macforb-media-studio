@@ -2,6 +2,17 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.69.0 – 2026-12-31
+- **Library check-up.** A new tab with three answers: when each drive will be
+  full, which videos no longer play properly, and which movies or episodes you
+  have twice. It plays a few seconds of every video in the background, one at a
+  time at the lowest priority. It only reads videos and deletes nothing.
+- **Worth another try.** Videos macenc gave up on that turn out to play fine can
+  be queued again with one click.
+- **Fixed:** the list of skipped files could hold thousands of lines without a
+  file, left from the first day of music support. They are removed, and a
+  worker can't write them any more.
+
 ## 1.68.0 – 2026-12-31
 - **Smart pause.** Encoding can make way while a game runs, or while another
   app (local AI, rendering) works the same graphics card, and carries on by

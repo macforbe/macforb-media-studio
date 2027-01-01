@@ -257,6 +257,8 @@ next_item_locked() {
       return 0
     fi
     IFS=$'\t' read -r _KIND RES _HDR _BR SRC <<< "$out"
+    # an answer without a file must never be "encoded": in Dec 2026 one did that 4,796 times (1.69.0)
+    [ -n "$SRC" ] || { log "No file in the next item, waiting: $out"; return 1; }
     try_claim "$SRC" && return 0
     return 1   # lost a race for this file; the loop asks again after a short wait
   done

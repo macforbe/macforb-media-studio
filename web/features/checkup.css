@@ -1,0 +1,9 @@
+#checkupTab { display: grid; gap: 22px; } #checkupTab.hidden { display: none; }
+.cu-title { font-size: 24px; font-weight: 700; }
+.cu-bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 8px 0; }
+.cu-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.cu-drive { padding: 8px 0; } .cu-drive p { margin: 0; } .cu-drive.cu-warn .cu-bar i { background: #ff9f0a; } .cu-drive.cu-bad .cu-bar i { background: #ff453a; }
+.cu-head { display: flex; gap: 16px; align-items: center; justify-content: space-between; } .cu-head p { margin: 4px 0; } .cu-head button { flex: none; }
+.cu-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); } .cu-row button { flex: none; }
+.cu-text { min-width: 0; overflow-wrap: anywhere; } .cu-text .small { display: block; margin-top: 3px; } .cu-path { cursor: pointer; }
+@media (max-width: 640px) { .cu-row, .cu-head { flex-direction: column; align-items: stretch; } }

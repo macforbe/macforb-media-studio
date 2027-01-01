@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.68.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.69.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -1430,7 +1430,7 @@ def _rename_in_tsv(file, column, moves):
         kept = []
         for line in lines:
             fields = line.split("\t")
-            if len(fields) > column and fields[column] in moves:
+            if line and len(fields) > column and fields[column] in moves:
                 fields[column] = moves[fields[column]]
                 if fields[column] is None:
                     continue
