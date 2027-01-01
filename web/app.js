@@ -68,7 +68,7 @@ function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display
 let setupMode = false;
 async function start() {
   const s = await api("/api/session");
-  if (s.logged_in) return showApp();
+  if (s.logged_in) return showApp(s);
   setupMode = !s.account;
   showAuth(s);
 }
@@ -188,7 +188,11 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("cookie
 if (!window.cookieChoice) cookieBar(true);
 $("logout").onclick = async () => { await api("/api/logout", {}); setupMode = false; showAuth(); };
 
-function showApp() {
+async function showApp(session) {
+  // 1.66.0: how the dashboard opens (features/simple.py), known before anything shows, so it never flashes
+  const view = (session || await api("/api/session").catch(() => ({}))).view;
+  document.body.classList.toggle("simple-mode", view === "simple");
+  document.body.classList.toggle("simple-loading", view === "simple" && !featureTabs.simple);
   $("auth").classList.add("hidden"); $("app").classList.remove("hidden");
   refresh(); loadBacklog(); loadPower();
   clearInterval(refreshTimer); refreshTimer = setInterval(refresh, 3000);
@@ -388,6 +392,7 @@ async function refresh() {
   const log = $("log"), atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
   log.textContent = d.log.join("\n"); if (atBottom) log.scrollTop = log.scrollHeight;
   settingsTick(d);
+  document.dispatchEvent(new CustomEvent("macenc:status", {detail: d}));       // for features (simple.js)
 }
 
 async function loadBacklog() {
@@ -484,6 +489,7 @@ document.addEventListener("click", async e => {
 
 // ---- tabs ----
 function showTab(which) {
+  if (which === "dash" && document.body.classList.contains("simple-mode") && featureTabs.simple) which = "simple";
   showFeatureTab(which);
   $("dash").classList.toggle("hidden", which !== "dash"); $("settings").classList.toggle("hidden", which !== "set");
   $("aiTab").classList.toggle("hidden", which !== "ai");
@@ -548,6 +554,8 @@ async function loadFeatures() {
       });
     } catch (e) { toast(`Feature "${f.title}" didn't load: ${e.message || e}`); }
   }
+  document.body.classList.remove("simple-loading");
+  if (!featureTabs.simple) document.body.classList.remove("simple-mode");      // that feature is missing: full dashboard
   renderFeatureSettings();
   if (settings) fillFeatureSettings(settings);
 }
@@ -1271,7 +1279,7 @@ const encViewOf = title => Object.keys(ENC_VIEWS).find(v => ENC_VIEWS[v].include
 // Settings → General is split the same way (1.63.0): App, Backup, Cloud backup, Access and Appearance, plus
 // an All tab for any General card that does not fit a named tab.
 const GEN_VIEWS = {app: ["General", "Dashboard port", "Updates"], backup: ["Backup"], cloud: ["Cloud backup"],
-                   access: ["API access", "Health check"], appearance: ["Themes"]};
+                   access: ["API access", "Health check"], appearance: ["Themes", "Simple view"]};
 const GEN_HELP = {app: "Temp folder, name, port and updates.", backup: "Nightly local backups of settings and history.",
                   cloud: "Upload nightly backups to Google Drive.", access: "API tokens and the health-check endpoint.",
                   appearance: "The dashboard's look.", all: "General settings that don't fit a tab above."};

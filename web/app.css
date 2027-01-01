@@ -374,3 +374,8 @@
     .hicons button { width: 32px; height: 32px; } .hicons [data-hicon="about"] { display: none; } }
   @media (max-width: 760px) { #siteFooter { padding: 18px 14px 90px; } #siteFooter nav { margin-left: 0; } .cookiebar { bottom: 10px; padding: 14px; }
     .cookiebar .cbtns button { flex: 1; } .cookiebar .cbtns a { margin-left: 0; width: 100%; text-align: center; } }
+  /* Simple view (1.66.0, features/simple.py): only Home in the tab bar; the rest stays in the icon menu */
+  body.simple-mode nav.tabs button:not([data-feature-tab="simple"]), body.simple-mode .hstatus, body.simple-mode .hicons .lesser,
+  body.simple-mode header .sk-open, body.simple-mode #wzStart, body.simple-loading #dash { display: none; }
+  body:not(.simple-mode) nav.tabs button[data-feature-tab="simple"] { display: none; }
+  body.simple-mode nav.tabs { order: 0; width: auto; flex: none; margin: 0; }

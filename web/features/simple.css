@@ -1,0 +1,28 @@
+/* Simple view (features/simple.py, 1.66.0) */
+#simpleTab { max-width: 980px; gap: 18px; }
+#simpleTab .card h2 { font-size: 17px; text-transform: none; letter-spacing: 0; color: var(--text); margin-bottom: 12px; }
+.sm-main { display: grid; gap: 26px; padding: 26px 4px 10px; }
+.sm-saved { display: grid; gap: 2px; color: var(--muted); font-size: 16px; }
+.sm-saved strong { color: var(--text); font-size: clamp(52px, 11vw, 96px); line-height: 1.02; letter-spacing: -.035em; font-weight: 700; }
+.sm-do { display: grid; gap: 12px; }
+.sm-do h1 { margin: 0; font-size: 28px; letter-spacing: -.02em; line-height: 1.2; }
+.sm-do p { margin: 0; font-size: 17px; color: var(--muted); max-width: 60ch; }
+.sm-now { display: flex; gap: 16px; align-items: center; } .sm-now > div { flex: 1; min-width: 0; }
+.sm-now img { width: 64px; border-radius: 8px; } .sm-now b { font-size: 17px; }
+.sm-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+button.sm-big { font-size: 17px; font-weight: 600; padding: 13px 26px; min-height: 50px; }
+.sm-trial { display: grid; gap: 14px; }
+.sm-filehead { display: flex; flex-wrap: wrap; gap: 4px 18px; justify-content: space-between; }
+.sm-seen { margin-top: 12px; }
+.sm-answer p { margin: 0 0 8px; }
+.sm-choices { display: grid; gap: 10px; grid-template-columns: repeat(3, 1fr); }
+button.sm-choice { display: grid; gap: 4px; align-content: start; text-align: left; white-space: normal; border-radius: 14px; padding: 14px 16px; border: 2px solid var(--line); }
+button.sm-choice:hover { transform: none; }
+.sm-choice b { font-size: 16px; } .sm-choice span { font-weight: 400; font-size: 13.5px; color: var(--muted); }
+button.sm-choice.on { border-color: var(--accent); }
+.sm-row { display: flex; gap: 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); } .sm-row:first-child { border-top: 0; }
+.sm-row > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sm-keep, .sm-banner { display: flex; gap: 16px; align-items: center; justify-content: space-between; } .sm-keep p { margin: 4px 0 0; }
+.sm-toggle { white-space: nowrap; }
+@media (max-width: 700px) { .sm-choices { grid-template-columns: 1fr; } .sm-keep { flex-wrap: wrap; } .sm-buttons .sm-big { flex: 1 1 100%; } }
+#simpleTab .cmp .btns { margin-top: 0; } #simpleTab .cmp .btns button.on { background: var(--accent); color: #fff; }

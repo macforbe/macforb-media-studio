@@ -156,7 +156,7 @@ def watch():
         running = [worker for worker in status.get("workers", []) if worker.get("state") != "stopped"]
         waiting = status.get("backlog_count", 0) + len(status.get("queue", []))
         all_idle = running and all(worker.get("state") == "idle" for worker in running)
-        if all_idle and waiting:
+        if all_idle and waiting and not core.trial():     # (Try it first waits for an answer on purpose)
             _watch["idle_since"] = _watch["idle_since"] or time.time()
             if time.time() - _watch["idle_since"] > STUCK_MINUTES * 60 and not _watch["stuck_sent"]:
                 _watch["stuck_sent"] = True

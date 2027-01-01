@@ -47,6 +47,9 @@ login** (only allowed from your home network). Then the **Setup wizard** opens b
 5. **AI helper** (optional): a free local AI or a paid cloud one.
 6. **Finish**: find the files worth shrinking, then start the GPUs.
 
+macenc then opens in the **Simple view**: press *Try 3 files first*, compare before and after, and answer
+*Looks good* or *Undo*. Nothing else is encoded until you answer. *Advanced* in the top bar opens the full dashboard.
+
 None of the other apps is required: macenc encodes the folders you give it on its own.
 
 ## How it works

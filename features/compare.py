@@ -58,7 +58,8 @@ def grab(path, seconds, hdr, out_file):
 
 def before_replace(encoded, source, final, cfg):
     settings = cfg["compare"]
-    if not settings.get("enabled", True):
+    import macenc_core as core
+    if not settings.get("enabled", True) and source not in core.trial_files():   # a trial is judged by its pictures
         return []
     try:
         length = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",

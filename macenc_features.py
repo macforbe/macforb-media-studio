@@ -36,6 +36,7 @@ HOOKS = {
     "before_replace": "before_replace(encoded, source, final, cfg) → list of log lines. The encode passed every check; the original is still in place.",
     "hold_worker": "hold_worker(worker_id, cfg) → reason text or None: pause this GPU now (heat guard; features/gpu_schedule.py).",
     "file_poster": "file_poster(path, cfg) → a query for /api/poster (like 'local=KEY'), or None: a poster for a file Radarr/Sonarr have none for (features/local_posters.py).",
+    "new_install": "new_install(cfg): change cfg in place for a brand-new install (its first account was just made). Updates of an existing install never call it.",
     "plex_analyze_wait": "plex_analyze_wait(cfg) → reason text or None: hold macenc's Plex analyse requests for now (features/plex_schedule.py).",
 }
 FIELD_TYPES = ("bool", "text", "url", "secret", "int", "select", "folder", "folders")

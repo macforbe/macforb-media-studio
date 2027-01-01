@@ -95,10 +95,13 @@ def delete_entry(entry, why):
 
 def make_room(entries, root, needed_bytes, settings, adding_bytes=0):
     """Delete the oldest kept originals on this drive until there's room. Returns the kept entries."""
+    import macenc_core as core
     device = os.stat(root).st_dev
+    on_trial = core.trial_files()                  # can still be undone: never deleted to make room
     keep_free = float(settings.get("keep_free_gb", 100)) * 1e9
     at_most = float(settings.get("max_gb", 1000)) * 1e9
-    on_drive = sorted((entry for entry in entries if entry.get("device") == device), key=lambda entry: entry["at"])
+    on_drive = sorted((entry for entry in entries if entry.get("device") == device
+                       and entry["original"] not in on_trial), key=lambda entry: entry["at"])
     removed = set()
     for entry in on_drive:
         held_total = sum(other["size"] for other in on_drive if other["id"] not in removed)
@@ -114,7 +117,8 @@ def keep_original(source, final, new_size, cfg):
     Moves it away and returns where it went, or returns None (encode.sh then deletes it as before)."""
     import macenc_core as core
     settings = cfg["keep_originals"]
-    if not settings.get("enabled") or not os.path.isfile(source):
+    on_trial = source in core.trial_files()        # "Try it first" promises an undo, also with this setting off
+    if not (settings.get("enabled") or on_trial) or not os.path.isfile(source):
         return None
     root = hold_root(source, cfg)
     if not root:
@@ -123,8 +127,9 @@ def keep_original(source, final, new_size, cfg):
     size = os.path.getsize(source)
     new_size = int(new_size or 0)
     with Locked() as entries:
-        entries[:] = make_room(entries, root, new_size, settings, adding_bytes=size)
-        if free_bytes(root) - new_size < float(settings.get("keep_free_gb", 100)) * 1e9:
+        if not on_trial:                          # (a trial checked for room before it started)
+            entries[:] = make_room(entries, root, new_size, settings, adding_bytes=size)
+        if not on_trial and free_bytes(root) - new_size < float(settings.get("keep_free_gb", 100)) * 1e9:
             core.log_line(f"Original not kept (its drive is low on space): {source}")
             return None
         hold_folder = os.path.join(root, HOLD_NAME, time.strftime("%Y-%m-%d"))
@@ -149,12 +154,13 @@ def cleanup():
     cfg = core.load_config()
     settings = cfg["keep_originals"]
     limit = time.time() - int(settings.get("days", 14)) * 86400
+    on_trial = core.trial_files()
     with Locked() as entries:
         kept = []
         for entry in entries:
             if not os.path.exists(entry["held"]):
                 continue                                         # deleted by hand: forget it
-            if entry["at"] < limit:
+            if entry["at"] < limit and entry["original"] not in on_trial:
                 delete_entry(entry, f"older than {settings.get('days', 14)} days")
                 continue
             kept.append(entry)
@@ -228,8 +234,13 @@ def exclude(path, cfg):
 
 def restore(body):
     """POST /api/originals/restore {"id", "again": bool} → put the original back in place of its encode."""
+    return put_back(str(body.get("id") or ""), again=bool(body.get("again")))
+
+
+def put_back(entry_id, again=False, may_encode=False):
+    """Put one original back. again: and queue it to encode once more. may_encode: leave it in the backlog
+    (features/simple.py undoing a trial); otherwise a restored file is never encoded again by itself."""
     import macenc_core as core
-    entry_id, again = str(body.get("id") or ""), bool(body.get("again"))
     with Locked() as entries:
         entry = next((entry for entry in entries if entry["id"] == entry_id), None)
         if not entry or not os.path.exists(entry["held"]):
@@ -248,6 +259,8 @@ def restore(body):
         with core.db() as con:
             core.add_to_queue(con, entry["original"], "you")
             con.execute("UPDATE queue SET priority=1 WHERE path=?", (entry["original"],))
+    elif may_encode:
+        restored.discard(entry["original"])
     else:
         restored.add(entry["original"])
     restored_file().write_text(json.dumps(sorted(restored)))
@@ -263,6 +276,11 @@ def restore(body):
         except (OSError, subprocess.SubprocessError):
             pass
     return {"message": f"{name} is back{' and first in the queue' if again else ''}."}
+
+
+def new_install(cfg):
+    """Hook: a brand-new install starts with the safety net on (1.66.0), so a first try can be undone."""
+    cfg["keep_originals"]["enabled"] = True
 
 
 def validate(section, cfg):
@@ -291,5 +309,5 @@ FEATURE = Feature(
     settings_page="encoding", validate=validate,
     get={"/api/originals": api_list}, post={"/api/originals/restore": restore},
     jobs=[{"name": "cleanup", "every": 1800, "run": cleanup}],
-    hooks={"keep_original": keep_original, "exclude": exclude},
+    hooks={"keep_original": keep_original, "exclude": exclude, "new_install": new_install},
 )

@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.65.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.66.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -902,6 +902,45 @@ def backlog(cfg=None, with_claimed=True):
     return sort_backlog(todo, cfg["queue"]["backlog_order"])
 
 
+# ------------------------------------------------ try it first (1.66.0) ---
+# "Try it first" (features/simple.py) encodes a few files and waits for the person's answer before anything
+# else is touched. trial.json is there from the start of a trial until "Looks good":
+#   {"state": "running", "files": [paths], "started": time}   only these files are encoded
+#   {"state": "held", ...}                                    the person undid them: nothing is encoded
+TRIAL_FILE = DATA / "trial.json"
+
+
+def trial():
+    """The "Try it first" going on now, or None. A file that can't be read counts as held: better to
+    encode nothing than everything."""
+    try:
+        found = json.loads(TRIAL_FILE.read_text())
+        return {"state": "running" if found.get("state") == "running" else "held",
+                "files": [str(path) for path in found.get("files") or []], "started": found.get("started") or 0}
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, AttributeError):
+        return {"state": "held", "files": [], "started": 0}
+
+
+def trial_files():
+    """The files whose originals must be kept: those of the trial going on now."""
+    current = trial()
+    return set(current["files"]) if current else set()
+
+
+def _pick_trial(con, current, cfg, cpu_worker):
+    """pick() during a trial: only its files, never the queue or the rest of the backlog."""
+    if current["state"] != "running" or cpu_worker:
+        return ""
+    quarantined = {row[0] for row in con.execute("SELECT path FROM attempts WHERE state='quarantined'")}
+    for item in backlog(cfg, with_claimed=False):
+        if item["path"] in current["files"] and item["path"] not in quarantined:
+            con.execute("DELETE FROM queue WHERE path=?", (item["path"],))     # (a retry also queues it)
+            return f"BACKLOG\t{item['res']}\t{item['hdr']}\t{item['kbps']}\t{item['path']}"
+    return ""
+
+
 # ---------------------------------------------------------------- pick ---
 def pick(worker, list_file=None, audio_ok=False):
     """Next file for a worker. Called by encode.sh while it holds state/pick.lock.
@@ -926,6 +965,9 @@ def pick(worker, list_file=None, audio_ok=False):
     con = db(busy_timeout=60)
     try:
         import_inbox(con)
+        current_trial = trial()
+        if current_trial:
+            return _pick_trial(con, current_trial, cfg, cpu_worker)
         quarantined = {row[0]: (row[1], row[2]) for row in
                        con.execute("SELECT path, size, mtime FROM attempts WHERE state='quarantined'").fetchall()}
         now = time.time()

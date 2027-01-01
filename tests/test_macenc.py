@@ -377,6 +377,130 @@ class TestMovedFiles(MacencTest):
         self.assertIn(str(self.old / "A.mkv"), core.read_done())
 
 
+class TestTryItFirst(MacencTest):
+    """1.66.0, features/simple.py: only the test files are encoded, their originals are always kept, undo works."""
+
+    def setUp(self):
+        super().setUp()
+        import macenc_features
+        macenc_features.all_features()
+        self.simple = sys.modules["macenc_feature_simple"]
+        self.keep = sys.modules["macenc_feature_keep_originals"]
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.movies = pathlib.Path(temp.name)
+        config = json.loads(core.CONFIG_FILE.read_text())
+        config["watch_folders"] = {"movies": [str(self.movies)], "tv": [], "music": []}
+        core.CONFIG_FILE.write_text(json.dumps(config))
+        core.STATE.mkdir(exist_ok=True)
+        records = [core.DONE, core.SKIPPED, core.CANDIDATES, core.TRIAL_FILE, core.DATA / "kept-originals.json",
+                   core.DATA / "restored-originals.json"]
+        for file in records:
+            file.unlink(missing_ok=True)
+            self.addCleanup(file.unlink, missing_ok=True)
+        self.paths = []
+        for i, size in enumerate((900, 300, 100, 200)):       # Film 2, 3 and 1 are the smallest
+            folder = self.movies / f"Film {i} (2020)"
+            folder.mkdir()
+            path = folder / f"Film {i} (2020).mp4"
+            path.write_bytes(b"o" * size)
+            self.paths.append(str(path))
+        core.CANDIDATES.write_text("".join(f"1080p\tSDR\t9000\t{path}\n" for path in self.paths))
+        helper = unittest.mock.patch.object(self.keep.subprocess, "run")      # no Radarr/Plex calls
+        helper.start()
+        self.addCleanup(helper.stop)
+
+    def encode(self, path):
+        """What encode.sh does once an encode passed its checks."""
+        final = os.path.splitext(path)[0] + ".mkv"
+        size = os.path.getsize(path)
+        held = self.keep.keep_original(path, final, 10, core.load_config())
+        pathlib.Path(final).write_bytes(b"n" * 10)
+        with core.DONE.open("a") as done:
+            done.write(f"{final}\t{size}\t10\n")
+        return held
+
+    def test_only_trial_files_are_offered(self):
+        with core.db() as con:
+            core.add_to_queue(con, self.paths[0], "download")       # even the queue waits
+        self.simple.start_trial({})
+        offered = []
+        while line := core.pick("w1", audio_ok=True):
+            offered.append(line.split("\t")[-1])
+            self.encode(offered[-1])
+        self.assertEqual(sorted(offered), sorted(self.paths[1:]))
+        self.assertEqual(self.simple.api_simple({})["trial"]["state"], "review")
+        self.simple.answer_trial({"good": True})
+        self.assertIsNone(core.trial())
+        with core.db() as con:
+            self.assertEqual(con.execute("SELECT path FROM queue").fetchall(), [(self.paths[0],)])
+
+    def test_originals_are_kept_even_when_the_setting_is_off(self):
+        self.assertFalse(core.load_config()["keep_originals"]["enabled"])
+        self.assertIsNone(self.encode(self.paths[0]))
+        self.simple.start_trial({})
+        self.assertTrue(os.path.exists(self.encode(self.paths[1])))
+
+    def test_cleanup_never_deletes_a_trial_original(self):
+        self.simple.start_trial({})
+        held = self.encode(self.paths[1])
+        entries = json.loads(self.keep.store_file().read_text())
+        entries[0]["at"] = 1                                         # very old, on a drive that is too full
+        self.keep.store_file().write_text(json.dumps(entries))
+        with unittest.mock.patch.object(self.keep, "free_bytes", return_value=0):
+            self.keep.cleanup()
+            self.assertTrue(os.path.exists(held))
+            core.TRIAL_FILE.unlink()
+            self.keep.cleanup()
+        self.assertFalse(os.path.exists(held))
+
+    def test_undo_restores_and_holds_everything(self):
+        before = {path: pathlib.Path(path).read_bytes() for path in self.paths}
+        self.simple.start_trial({})
+        for path in self.paths[1:]:
+            self.encode(path)
+        self.assertNotIn("problem", self.simple.answer_trial({"good": False}))
+        self.assertEqual({path: pathlib.Path(path).read_bytes() for path in self.paths}, before)
+        self.assertEqual(list(self.movies.glob("*/*.mkv")), [])
+        self.assertEqual(core.read_done(), {})
+        self.assertEqual(core.pick("w1", audio_ok=True), "")         # nothing until the person decides
+        self.simple.start_trial({})                                  # the same files again
+        self.assertEqual(core.trial_files(), set(self.paths[1:]))
+        self.assertIn(core.pick("w1", audio_ok=True).split("\t")[-1], self.paths[1:])
+
+    def test_undo_waits_for_a_file_being_encoded(self):
+        self.simple.start_trial({})
+        with unittest.mock.patch.object(core, "claimed_paths", return_value={self.paths[1]}):
+            with self.assertRaises(ValueError):
+                self.simple.answer_trial({"good": False})
+        self.assertEqual(core.trial()["state"], "running")
+
+    def test_damaged_trial_file_encodes_nothing(self):
+        core.TRIAL_FILE.write_text("{broken")
+        self.assertEqual(core.pick("w1", audio_ok=True), "")
+
+    def test_no_room_no_trial(self):
+        full = unittest.mock.Mock(f_bavail=1, f_frsize=4096)
+        with unittest.mock.patch.object(self.simple.os, "statvfs", return_value=full), self.assertRaises(ValueError):
+            self.simple.start_trial({})
+        self.assertIsNone(core.trial())
+
+    def test_picture_choice(self):
+        self.simple.save_picture({"choice": "quality"})
+        self.assertEqual(core.load_config()["encode"]["preset"], "quality")
+        with self.assertRaises(ValueError):
+            self.simple.save_picture({"choice": "custom"})
+
+    def test_new_install_defaults_leave_existing_installs_alone(self):
+        mw.new_install_defaults()                                    # has a watch folder
+        cfg = core.load_config()
+        self.assertEqual((cfg["simple"]["view"], cfg["keep_originals"]["enabled"]), ("advanced", False))
+        core.CONFIG_FILE.write_text("{}")
+        mw.new_install_defaults()
+        cfg = core.load_config()
+        self.assertEqual((cfg["simple"]["view"], cfg["keep_originals"]["enabled"]), ("simple", True))
+
+
 class TestPreflight(MacencTest):
     """features/preflight.py: the preview must reuse check.py's verdict and streams.py's keep rules."""
 

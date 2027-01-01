@@ -2,6 +2,18 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.66.0 – 2026-12-31
+- **Simple view.** One friendly page: the space you've saved, what macenc is
+  doing, Start/Pause, and one picture choice (Best picture, Balanced, Smallest
+  files). "Advanced" in the top bar brings the full dashboard back, and
+  "Simple view" switches to it. New installs start with it; existing ones
+  keep the full dashboard.
+- **Try it first.** macenc shrinks three small files, shows before and after
+  pictures, and asks if you're happy. Until you answer, nothing else is
+  encoded, and the originals are always kept so Undo can put them back.
+- **Keep originals is on for new installs** (14 days), so an encode can be
+  undone. Existing installs keep their setting.
+
 ## 1.65.0 – 2026-12-31
 - **Moved videos are followed.** When a video moves to another watch folder
   (say, a show gets a new folder in Sonarr), macenc now recognises it by its

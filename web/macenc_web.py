@@ -538,6 +538,7 @@ class Encoder:
                     "backlog_order": cfg["queue"]["backlog_order"], "now": time.time(), "version": core.VERSION}}
                 data = self.status_cache["data"]
                 data["setup"] = setup_steps(cfg, data)
+                data["trial"] = (core.trial() or {}).get("state")      # "Try it first": running, held or None (1.66.0)
                 with core.db() as con:
                     rescan_summary = json.loads(core.meta_get(con, "last_full_rescan_summary") or "null") or {}
                 data["cleanup"] = {"deleted": rescan_summary.get("deleted", []), "replaced": rescan_summary.get("replaced", 0),
@@ -603,6 +604,21 @@ class Encoder:
 
 
 ENCODER = Encoder()
+
+
+def view_mode():
+    """"simple" or "advanced": how the dashboard opens (features/simple.py), asked before its features load."""
+    return (core.load_config().get("simple") or {}).get("view", "advanced")
+
+
+def new_install_defaults():
+    """The first account was just made. On a brand-new install, features may set friendlier defaults (hook
+    "new_install"). An install that already has folders or encodes keeps its settings as they are."""
+    cfg = core.load_config()
+    if core.watch_folders(cfg, ("movies", "tv", "music")) or cfg["setup"]["wizard_done"] or core.read_done():
+        return
+    features.run_hook("new_install", cfg)
+    core.save_config(cfg)
 
 
 def setup_steps(cfg, d):
@@ -1654,6 +1670,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, (WEB / file_name).read_bytes(), ctype)
         if path == "/api/session":
             return self.send(200, {"account": ACCOUNTS.exists(), "logged_in": ACCOUNTS.valid(self.token()),
+                                   "view": view_mode() if ACCOUNTS.valid(self.token()) else None,
                                    "version": core.VERSION, "owner": core.load_config()["about"]["owner"],
                                    "setup_allowed": is_home_network(self.client_address[0]) and not self.via_tunnel()})
         public_route = features.route("PUBLIC", path)
@@ -1773,6 +1790,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if password_problem(password):
                     return self.send(400, {"error": password_problem(password)})
                 ACCOUNTS.save(user, password)
+                new_install_defaults()
                 return self.send(200, {"ok": True}, headers=[self.session_cookie(ACCOUNTS.new_session(), SESSION_HOURS * 3600)])
             if path == "/api/login":
                 if not ACCOUNTS.exists():
