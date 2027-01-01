@@ -541,6 +541,7 @@ class Encoder:
                 with core.db() as con:
                     rescan_summary = json.loads(core.meta_get(con, "last_full_rescan_summary") or "null") or {}
                 data["cleanup"] = {"deleted": rescan_summary.get("deleted", []), "replaced": rescan_summary.get("replaced", 0),
+                                "moved": rescan_summary.get("moved", 0),
                                 "held": rescan_summary.get("cleanup_held", ""), "offline": rescan_summary.get("offline_folders", []),
                                 "at": rescan_summary.get("started")}
                 for worker in data["workers"]:

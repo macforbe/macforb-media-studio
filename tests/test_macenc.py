@@ -262,6 +262,121 @@ class TestOfflineFolders(MacencTest):
         self.assertFalse(core._on_separate_mount("/definitely-not-here"))
 
 
+class TestMovedFiles(MacencTest):
+    """1.65.0: a video moved to another watch folder keeps its records instead of counting as deleted."""
+
+    def setUp(self):
+        super().setUp()
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.old, self.new = pathlib.Path(temp.name) / "old", pathlib.Path(temp.name) / "new"
+        for folder in (self.old, self.new):
+            folder.mkdir()
+            (folder / "keep.txt").write_text("x")      # not empty: the drive is mounted
+        config = json.loads(core.CONFIG_FILE.read_text())
+        config["watch_folders"] = {"movies": [], "tv": [str(self.old), str(self.new)], "music": []}
+        config["scan"] = {"cleanup_limit": 2}
+        core.CONFIG_FILE.write_text(json.dumps(config))
+        core.STATE.mkdir(exist_ok=True)
+        for file in (core.DONE, core.SKIPPED, core.CANDIDATES, core.DATA / "originals.tsv"):
+            file.write_text("")
+            self.addCleanup(file.unlink, missing_ok=True)
+        with core.db() as con:
+            con.execute("DELETE FROM files")
+            core.meta_set(con, "seeded", 1)
+            core.meta_set(con, "last_scan", 1)
+        probe = unittest.mock.patch.object(core, "probe_verdict", return_value=("ok", "1080p", "SDR", "9000"))
+        self.probe = probe.start()
+        self.addCleanup(probe.stop)
+
+    def know(self, path, size, verdict):
+        with core.db() as con:
+            con.execute("INSERT INTO files VALUES(?,?,?,?,?)", (str(path), size, 1.0, verdict, 1.0))
+
+    def known(self):
+        with core.db() as con:
+            return {row[0]: row[1] for row in con.execute("SELECT path, verdict FROM files")}
+
+    def put(self, name, size, folder=None):
+        path = (folder or self.new) / name
+        path.write_bytes(b"x" * size)
+        return path
+
+    def test_big_move_is_followed_and_cleanup_not_held(self):
+        for i in range(5):
+            self.know(self.old / f"E{i}.mkv", 100 + i, "small")
+            self.put(f"E{i}.mkv", 100 + i)
+        summary = core.full_rescan()
+        self.assertEqual((summary["moved"], summary["vanished"], summary["new_backlog"]), (5, 0, 0))
+        self.assertNotIn("cleanup_held", summary)
+        self.assertEqual(self.known(), {str(self.new / f"E{i}.mkv"): "small" for i in range(5)})
+        self.probe.assert_not_called()
+
+    def test_moved_encode_is_not_offered_again(self):
+        old, new = self.old / "Film.mkv", self.put("Film.mkv", 50)
+        self.know(self.old / "Film.mp4", 200, "backlog")     # what it was before our encode
+        core.DONE.write_text(f"{old}\t200\t50\n")
+        (core.DATA / "originals.tsv").write_text(f"{old}\t200\tdetails\n")
+        self.assertEqual(core.quick_scan(), 0)
+        self.assertEqual(core.DONE.read_text(), f"{new}\t200\t50\n")
+        self.assertEqual((core.DATA / "originals.tsv").read_text(), f"{new}\t200\tdetails\n")
+        summary = core.full_rescan()
+        self.assertEqual((summary["vanished"], summary["new_backlog"], summary["requeued"]), (0, 0, 0))
+
+    def test_moved_then_encoded(self):
+        done, backlog = "", ""
+        for i in range(4):                                   # more than the limit
+            self.know(self.old / f"E{i}.mkv", 200, "backlog")
+            done += f"{self.put(f'E{i}.mkv', 50)}\t200\t50\n"
+            backlog += f"1080p\tSDR\t9000\t{self.old / f'E{i}.mkv'}\n"
+        core.DONE.write_text(done)
+        core.CANDIDATES.write_text(backlog)
+        summary = core.full_rescan()
+        self.assertEqual((summary["moved"], summary["vanished"]), (4, 0))
+        self.assertEqual(core.DONE.read_text(), done)
+        self.assertEqual(core.read_candidates(), [])
+
+    def test_backlog_queue_and_skipped_follow(self):
+        old, new = self.old / "A.mkv", self.put("A.mkv", 70)
+        self.know(old, 70, "backlog")
+        core.CANDIDATES.write_text(f"1080p\tSDR\t9000\t{old}\n")
+        core.SKIPPED.write_text(f"{old}\tduration mismatch\n")
+        with core.db() as con:
+            core.add_to_queue(con, str(old), "manual")
+        core.full_rescan()
+        self.assertEqual([c["path"] for c in core.read_candidates()], [str(new)])
+        self.assertEqual(core.read_skipped(), {str(new): "duration mismatch"})
+        with core.db() as con:
+            self.assertEqual(con.execute("SELECT path, source FROM queue").fetchall(), [(str(new), "manual")])
+
+    def test_other_size_or_two_copies_is_not_a_move(self):
+        self.know(self.old / "A.mkv", 70, "small")
+        self.put("A.mkv", 71)
+        self.know(self.old / "B.mkv", 80, "small")
+        self.put("B.mkv", 80)
+        (self.new / "copy").mkdir()
+        self.put("B.mkv", 80, self.new / "copy")
+        summary = core.full_rescan()
+        self.assertEqual((summary["moved"], summary["vanished"]), (0, 2))
+
+    def test_real_deletes_are_still_held_back(self):
+        for i in range(3):
+            self.know(self.old / f"E{i}.mkv", 100, "small")
+        summary = core.full_rescan()
+        self.assertIn("cleanup_held", summary)
+        self.assertEqual(len(self.known()), 3)
+
+    def test_unmounted_drive_is_left_alone(self):
+        self.know(self.old / "A.mkv", 70, "small")
+        core.DONE.write_text(f"{self.old / 'A.mkv'}\t90\t70\n")
+        self.put("A.mkv", 70)
+        (self.old / "keep.txt").unlink()
+        with unittest.mock.patch.object(core, "_on_separate_mount", return_value=False):
+            summary = core.full_rescan()
+        self.assertEqual((summary["moved"], summary["vanished"]), (0, 0))
+        self.assertIn(str(self.old / "A.mkv"), core.read_done())
+
+
 class TestPreflight(MacencTest):
     """features/preflight.py: the preview must reuse check.py's verdict and streams.py's keep rules."""
 

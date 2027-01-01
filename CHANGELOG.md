@@ -2,6 +2,14 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.65.0 – 2026-12-31
+- **Moved videos are followed.** When a video moves to another watch folder
+  (say, a show gets a new folder in Sonarr), macenc now recognises it by its
+  name and exact size and updates its records. Moved files no longer count as
+  deleted, so a big move doesn't hold back the clean-up, and files macenc
+  already encoded aren't offered for encoding again. Files on an unmounted
+  drive are still never touched, and if two copies match, nothing is changed.
+
 ## 1.64.0 – 2026-12-23
 - **Cloud backups can be restored.** The Cloud backup card now lists the
   backups in the cloud; Download puts one in the local backup folder (checked

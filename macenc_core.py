@@ -47,7 +47,7 @@ APP = Path(__file__).resolve().parent
 # helpers like arr_notify and arr_upgrades can be imported from here
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
-VERSION = "1.64.0"   # raise with every change; history in CHANGELOG.md
+VERSION = "1.65.0"   # raise with every change; history in CHANGELOG.md
 
 
 def find_data_folder():
@@ -1162,14 +1162,16 @@ def quick_scan():
     """Queue files added or changed since the last scan (catches new downloads and
     Radarr/Sonarr replacing a file we already encoded). Returns the number queued."""
     cfg = load_config()
-    done = read_done()
+    paths = list(video_files(watch_folders(cfg, ("movies", "tv"))))   # music files are queued by the Music feature
     with db() as con:
+        follow_moved_files(con, cfg, paths)   # first, or a moved encode of ours would be queued as a new file (1.65.0)
+        done = read_done()
         last = float(meta_get(con, "last_scan", 0) or 0)
         if not last:
             mark = STATE / "last-scan"
             last = mark.stat().st_mtime if mark.exists() else time.time() - 86400
         started, queued_count = time.time(), 0
-        for path in video_files(watch_folders(cfg, ("movies", "tv"))):   # music files are queued by the Music feature
+        for path in paths:
             try:
                 info = os.stat(path)
             except OSError:
@@ -1361,6 +1363,136 @@ def _on_separate_mount(folder):
         parent = os.path.dirname(parent)
 
 
+def is_offline(folder):
+    """True for a watch folder whose drive looks unmounted: its files must never count as deleted or moved.
+    That is a folder that is missing, or empty on the root filesystem (its mountpoint is just an empty
+    directory there). An empty folder on a mounted drive (e.g. an overflow root folder with nothing in it
+    yet) is fine. Looks at the folder itself, not at the files a rescan found: those are only ever
+    videos, so music folders must not be judged by them (1.54.1)."""
+    try:
+        entries = os.listdir(folder)
+    except OSError:
+        return True
+    return not entries and not _on_separate_mount(folder)
+
+
+def _rename_in_tsv(file, column, moves):
+    """Change old paths to new ones in one column of a .tsv record file (None: drop the line). Workers append to these files
+    while we run, so start again if the file changed between reading it and replacing it."""
+    for _ in range(5):
+        try:
+            before = file.stat()
+            lines = file.read_text(errors="surrogateescape").split("\n")
+        except FileNotFoundError:
+            return
+        kept = []
+        for line in lines:
+            fields = line.split("\t")
+            if len(fields) > column and fields[column] in moves:
+                fields[column] = moves[fields[column]]
+                if fields[column] is None:
+                    continue
+                line = "\t".join(fields)
+            kept.append(line)
+        if kept == lines:
+            return
+        temp_file = file.with_suffix(".moved.tmp")
+        temp_file.write_text("\n".join(kept), errors="surrogateescape")
+        temp_file.chmod(before.st_mode & 0o777)
+        now = file.stat()
+        if (now.st_size, now.st_mtime_ns) == (before.st_size, before.st_mtime_ns):
+            temp_file.replace(file)
+            return
+        temp_file.unlink()
+    raise OSError(f"{file.name} kept changing, moved files are followed at the next scan")
+
+
+def follow_moved_files(con, cfg, paths):
+    """Videos that were moved to another folder (e.g. a show given a new root folder in Sonarr): point
+    their records at the new place, so they don't count as deleted and our own encodes aren't encoded
+    again. A move is a known file that is gone, while exactly one file with the same name and exact size
+    exists elsewhere (two or more: can't tell which, so leave it alone). Files on an unmounted drive are
+    never looked at. `paths`: the video files on disk now. Returns {old path: new path}."""
+    folders = watch_folders(cfg, ("movies", "tv"))
+    offline = [f for f in folders if is_offline(f)]
+    on_disk, done, claimed = set(paths), read_done(), claimed_paths()
+    rows = {row[0]: row[1:] for row in con.execute("SELECT path, size, mtime, verdict, checked FROM files")}
+
+    def gone(path):
+        return (path not in on_disk and path not in claimed and any(path.startswith(f + "/") for f in folders)
+                and not any(path.startswith(f + "/") for f in offline) and not os.path.exists(path))
+
+    def stem(path):                        # without extension: an encode turns Film.mp4 into Film.mkv
+        return os.path.splitext(os.path.basename(path))[0]
+    gone_done = {path for path in done if gone(path)}
+    gone_rows = {path for path in rows if gone(path)}
+    if not gone_done and not gone_rows:
+        return {}
+    wanted, places = {stem(path) for path in gone_done | gone_rows}, {}
+    for path in on_disk:
+        if stem(path) not in wanted or path in claimed:
+            continue
+        try:
+            sizes = {os.path.getsize(path)}
+        except OSError:
+            continue
+        if path in done and done[path][1] in sizes:
+            sizes.add(done[path][0])       # moved first and encoded since: the record has the original's size
+        for size in sizes:
+            places.setdefault((stem(path), size), set()).add(path)
+
+    def new_place(path, size):
+        found = places.get((stem(path), size), ())
+        return next(iter(found)) if len(found) == 1 else None
+
+    done_moves, moves, taken = {}, {}, set(done)
+    for path in gone_done:
+        target = new_place(path, done[path][1])
+        # one record per file: a place that already has its own (or was just given one) keeps it
+        if target and target not in taken:
+            done_moves[path] = target
+            taken.add(target)
+    for path in gone_rows:
+        target = new_place(path, rows[path][0]) or done_moves.get(path) or \
+            done_moves.get(os.path.splitext(path)[0] + ".mkv")
+        if target:
+            moves[path] = target
+    if not done_moves and not moves:
+        return {}
+
+    everything = {**moves, **done_moves}
+    encoded = taken
+    skipped, backlog = read_skipped(), {item["path"] for item in read_candidates()}
+    try:
+        _rename_in_tsv(DONE, 0, done_moves)
+        _rename_in_tsv(DATA / "originals.tsv", 0, done_moves)
+        # a file already listed at its new place (or encoded, for the backlog) only loses its old line
+        _rename_in_tsv(SKIPPED, 0, {old: None if new in skipped else new for old, new in moves.items()})
+        _rename_in_tsv(CANDIDATES, 3, {old: None if new in backlog or new in encoded else new
+                                       for old, new in moves.items()})
+    except OSError as e:
+        log_line(f"Moved files not followed yet: {e}")      # the next scan finds the same moves again
+        return {}
+    for old, new in everything.items():
+        if old in rows:
+            size, _, verdict, checked = rows[old]
+            info = os.stat(new) if os.path.exists(new) else None
+            # Keep what we knew, so it isn't probed again. Not for a "backlog" file that isn't in the
+            # backlog: it would then look checked and never be offered.
+            if info and info.st_size == size and (verdict == "small" or (verdict == "done" and new in encoded)
+                                                  or (verdict == "backlog" and old in backlog)):
+                con.execute("INSERT OR IGNORE INTO files VALUES(?,?,?,?,?)", (new, size, info.st_mtime, verdict, checked))
+            con.execute("DELETE FROM files WHERE path=?", (old,))
+        if new not in encoded:
+            con.execute("UPDATE OR IGNORE queue SET path=? WHERE path=?", (new, old))
+        con.execute("DELETE FROM queue WHERE path=?", (old,))
+        for table in ("attempts", "quality_scores"):
+            con.execute(f"UPDATE OR IGNORE {table} SET path=? WHERE path=?", (new, old))
+        log_line(f"MOVED {old} -> {new}")
+    con.commit()
+    return everything
+
+
 def cleanup_missing(con, cfg, found, cands, done, summary):
     """Files macenc knew about that are gone from disk (deleted by hand, or replaced under a new name):
     remove them from the queue and scan records, ask Radarr/Sonarr and Plex to rescan their folders.
@@ -1368,16 +1500,6 @@ def cleanup_missing(con, cfg, found, cands, done, summary):
     # Music folders too: their files are in the queue and the files table, so a music file deleted
     # from disk would stay in the queue for ever and be offered to a worker that finds no file there.
     folders = watch_folders(cfg, ("movies", "tv", "music"))
-    # A folder that is missing, or empty on the root filesystem (its mountpoint is just an empty
-    # directory there), is an unmounted drive: never treat its files as deleted. An empty folder
-    # on a mounted drive (e.g. an overflow root folder with nothing in it yet) is fine, and
-    # `found` only ever holds video files, so music folders must not be judged by it (1.54.1).
-    def is_offline(folder):
-        try:
-            entries = os.listdir(folder)
-        except OSError:
-            return True
-        return not entries and not _on_separate_mount(folder)
     offline = [f for f in folders if is_offline(f)]
     summary["offline_folders"] = offline
 
@@ -1450,8 +1572,6 @@ def full_rescan(progress=None):
       - backlog lines for files we already encoded are dropped (1.37.1)
     progress(dict) is called as it goes. Returns a summary dict."""
     cfg = load_config()
-    done, skipped = read_done(), read_skipped()
-    cands = {item["path"]: item for item in read_candidates()}
     summary = {"files": 0, "checked": 0, "new_backlog": 0, "requeued": 0, "dropped": 0,
                "stale_backlog": 0, "missing_backlog": 0, "started": time.time()}
     report = progress or (lambda s: None)
@@ -1459,11 +1579,15 @@ def full_rescan(progress=None):
     try:
         import_inbox(con)
         seed_file_cache(con)
-        known = {row[0]: row[1:] for row in con.execute("SELECT path, size, mtime, verdict FROM files")}
         # video files only: music folders belong to features/music.py. Recording a music file in the
         # files table from here would claim it was checked without its size ever being looked at.
         paths = list(video_files(watch_folders(cfg, ("movies", "tv")), music=False))
         summary["total"] = len(paths)
+        # Before anything is judged as new or missing (1.65.0), so the records below are the updated ones
+        summary["moved"] = len(follow_moved_files(con, cfg, paths))
+        done, skipped = read_done(), read_skipped()
+        cands = {item["path"]: item for item in read_candidates()}
+        known = {row[0]: row[1:] for row in con.execute("SELECT path, size, mtime, verdict FROM files")}
         new_lines, drop = [], set()
         for i, path in enumerate(paths, 1):
             summary["files"] = i
@@ -1767,7 +1891,7 @@ def main(argv):
         summary = full_rescan(lambda summary: print(f"  {summary.get('files')}/{summary.get('total', '?')} files", end="\r", flush=True))
         print(f"\nFull rescan: {summary['files']} files, {summary['checked']} checked, {summary['new_backlog']} added to the backlog, "
               f"{summary['requeued']} changed files queued, {summary['dropped']} dropped from the backlog "
-              f"({summary.get('stale_backlog', 0)} of them already encoded).")
+              f"({summary.get('stale_backlog', 0)} of them already encoded), {summary['moved']} moved files followed.")
     elif cmd == "plex-refresh":
         try:
             msg = plex_refresh(argv[2])

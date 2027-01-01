@@ -324,6 +324,7 @@ async function refresh() {
     cl.deleted?.length && `<div><b>Deleted outside macenc: ${cl.deleted.length} file${cl.deleted.length === 1 ? "" : "s"}</b>
       <span class="muted small">(at the last full rescan; removed from the queue, Radarr/Sonarr and Plex asked to rescan. If they're monitored, Radarr/Sonarr may download them again.)</span>
       <details><summary class="small">Show files</summary><div class="small muted">${cl.deleted.map(esc).join("<br>")}</div></details></div>`,
+    cl.moved && `<div class="small muted">${cl.moved} file(s) were moved to another folder; macenc followed them there.</div>`,
     cl.replaced && `<div class="small muted">${cl.replaced} file(s) were replaced under a new name (e.g. a Radarr upgrade); their old entries were removed.</div>`,
   ].filter(Boolean).join("");
   $("cleanCard").classList.toggle("hidden", !clHtml); $("cleanCard").innerHTML = clHtml ? `<h2>Library changes</h2>${clHtml}` : "";
@@ -1401,6 +1402,7 @@ function renderScanInfo(live) {
   if (sum) html += ` – ${sum.files} files, ${sum.new_backlog} added to backlog, ${sum.requeued} changed files queued, ${sum.dropped} dropped` +
     (sum.stale_backlog ? ` (${sum.stale_backlog} already encoded)` : "") +
     (sum.vanished != null ? `, ${(sum.deleted || []).length} deleted outside macenc, ${sum.replaced || 0} replaced` : "") +
+    (sum.moved ? `, ${sum.moved} moved` : "") +
     (sum.cleanup_held ? `<br><span class="err">${esc(sum.cleanup_held)}</span>` : "");
   if (r.running) html += `<br><span class="ok">Full rescan running: ${r.files || 0} / ${r.total ?? "…"} files, ${r.checked || 0} checked, ${r.new_backlog || 0} new, ${r.requeued || 0} requeued</span>`;
   else if (r.error) html += `<br><span class="err">Last rescan failed: ${esc(r.error)}</span>`;
