@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -485,6 +486,147 @@ class TestConnections(MacencTest):
         self.assertEqual(self.conn.api_arr_test({})["message"], "Radarr isn't set up. Sonarr is connected.")
         with self.assertRaises(ValueError):
             self.conn.api_test({"app": "bazarr", "url": "file:///etc/passwd"})
+
+
+class TestSmartPause(MacencTest):
+    """1.68.0, features/smart_pause.py: games and busy apps pause the right workers, and they carry on later."""
+    GPUS = "gpu 0 GPU-x\ngpu 1 GPU-y\n"
+
+    def setUp(self):
+        super().setUp()
+        import macenc_features
+        macenc_features.all_features()
+        self.sp = sys.modules["macenc_feature_smart_pause"]
+        config = json.loads(core.CONFIG_FILE.read_text())
+        config["workers"] = {
+            "w1": {"machine": "m1", "gpu_uuid": "GPU-x", "unit": "media-encode@w1.service"},
+            "w2": {"machine": "m1", "gpu_uuid": "GPU-y", "unit": "media-encode@w2.service"},
+            "far": {"machine": "m2", "gpu_uuid": "GPU-z", "unit": "media-encode@far.service"}}
+        config["machines"]["m2"] = {"type": "ssh", "name": "Other PC", "host": "h", "user": "u", "key": "k"}
+        config["smart_pause"] = {"enabled": True, "games": True, "apps": True, "wait": 3, "names": ""}
+        self.write(config)
+        self.out = {"m1": "", "m2": ""}
+        self.now = 1_000_000.0
+        for target, name, value in (
+                (self.sp, "run_script", lambda machine, text: self.out["m2" if machine["type"] == "ssh" else "m1"]),
+                (self.sp.time, "time", lambda: self.now)):
+            patch = unittest.mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.sp._seen.clear()
+        self.sp._holding.clear()
+        core.STATE.mkdir(exist_ok=True)
+        self.sp.skip_file().unlink(missing_ok=True)
+        self.addCleanup(self.sp.skip_file().unlink, missing_ok=True)
+
+    def write(self, config):
+        self.config = config
+        core.CONFIG_FILE.write_text(json.dumps(config))
+
+    def held(self, after=15, **out):
+        """The workers paused after this many seconds, with this seen on each PC."""
+        self.now += after
+        self.out = {machine: self.GPUS + out.get(machine, "") + "done\n" for machine in ("m1", "m2")}
+        cfg = core.load_config()
+        return [worker for worker in ("w1", "w2", "far") if self.sp.hold_worker(worker, cfg)]
+
+    def test_game_pauses_only_that_pc_then_carries_on(self):
+        self.assertEqual(self.held(), [])
+        self.assertEqual(self.held(m1="game sober\ngame GameMode\n"), ["w1", "w2"])
+        self.assertIn("A game (sober) is running on This PC", self.sp.hold_worker("w1", core.load_config()))
+        self.assertEqual(self.held(after=120), ["w1", "w2"])           # closed 2 minutes ago: still waiting
+        self.assertEqual(self.held(after=90), [])
+        self.assertEqual(self.held(m2="game Steam\n"), ["far"])
+
+    def test_busy_app_pauses_only_its_card_and_not_for_one_blip(self):
+        busy = "app 1 64 python3.13\n"
+        self.assertEqual(self.held(m1=busy), [])
+        self.assertEqual(self.held(), [])
+        self.assertEqual(self.held(m1=busy), [])
+        self.assertEqual(self.held(m1=busy), ["w2"])
+        self.held(after=100)
+        self.assertEqual(self.held(m1=busy), ["w2"])                   # one more sign of use keeps it waiting
+        self.assertEqual(self.held(after=170), ["w2"])
+        self.assertEqual(self.held(after=20), [])
+
+    def test_a_pc_that_does_not_answer_never_pauses(self):
+        self.out = {"m1": "", "m2": "gpu 0 GPU-z\ngame Steam\n"}        # cut off: no "done"
+        self.now += 15
+        for worker in ("w1", "far"):
+            self.assertIsNone(self.sp.hold_worker(worker, core.load_config()))
+
+    def test_switches_and_encode_anyway(self):
+        game = "game Steam\n"
+        self.assertEqual(self.held(m1=game), ["w1", "w2"])
+        self.sp.api_skip({"on": True})
+        self.assertEqual(self.held(m1=game), [])
+        self.assertEqual(self.held(after=2 * 3600, m1=game), ["w1", "w2"])
+        self.sp.api_skip({"on": True})
+        self.sp.api_skip({"on": False})
+        self.assertEqual(self.held(m1=game), ["w1", "w2"])
+        self.config["smart_pause"]["games"] = False
+        self.write(self.config)
+        self.assertEqual(self.held(m1=game), [])
+        self.config["smart_pause"].update(games=True, enabled=False)
+        self.write(self.config)
+        self.assertEqual(self.held(m1=game), [])
+
+    def test_own_program_names(self):
+        for bad in ("blender; rm x", "$(id)", "a`b`"):
+            with self.assertRaises(ValueError):
+                self.sp.validate({"names": bad}, {})
+        section = {"names": " blender ,, my game"}
+        self.sp.validate(section, {})
+        self.assertEqual(section["names"], "blender, my game")
+        self.assertIn("-e 'my game'", self.sp.script(self.sp.names(section)))
+
+    def test_script_reads_the_tools_right(self):
+        """The real shell lines, with stand-ins for nvidia-smi and ps."""
+        with tempfile.TemporaryDirectory() as folder:
+            tools = {
+                "nvidia-smi": """case "$*" in *pmon*) cat <<'X'
+# gpu         pid   type     sm    mem    enc    dec    jpg    ofa    command
+# Idx           #    C/G      %      %      %      %      %      %    name
+    0         11     C     90     20     60      -      -      -    ffmpeg
+    1         12     C     55     20      -      -      -      -    python3
+    0         13     C      5      -      -      -      -      -    idle-ai
+    0         14     G     70      -      -      -      -      -    gnome-shell
+X
+;; *) printf '0, GPU-x\\n1, GPU-y\\n' ;; esac""",
+                "ps": """case "$*" in *comm=*) printf 'bash\\nRetroArch\\n' ;; *-p*) echo 'Z:\\\\games\\\\Fun.exe -x' ;; *) echo 'reaper SteamLaunch AppId=570 -- x' ;; esac""",
+                "pgrep": "exit 1"}
+            for name, body in tools.items():
+                tool = pathlib.Path(folder) / name
+                tool.write_text("#!/bin/sh\n" + body + "\n")
+                tool.chmod(0o755)
+            output = subprocess.run(["sh", "-c", self.sp.script()], capture_output=True, text=True,
+                                    env={**os.environ, "PATH": folder + ":" + os.environ["PATH"]}).stdout
+        found = self.sp.parse(output)
+        self.assertEqual(found["apps"], {"GPU-y": "python3"})
+        self.assertEqual(sorted(found["games"]), ["RetroArch", "Steam", "Windows"])
+
+    def test_guard_pauses_and_continues(self):
+        import macenc_guard as guard
+        folder = core.STATE / "w1"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "current.tsv").write_text("x")
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        paused, calls = [False], []
+
+        def run(command, **options):
+            calls.append(command[1:])
+            paused[0] = command[1] == "pause"
+        with unittest.mock.patch.object(guard, "systemctl", lambda *a: "active" if a[-1].startswith("media-encode@w1") else "inactive"), \
+                unittest.mock.patch.object(guard, "is_paused", lambda unit: paused[0]), \
+                unittest.mock.patch.object(guard, "plex_transcode_gpus", set), \
+                unittest.mock.patch.object(guard.subprocess, "run", run):
+            self.held(m1="game Steam\n")
+            guard.tick({})
+            self.assertEqual(self.sp.api_smart_pause({})["holding"][0]["worker"], "w1")
+            self.held(after=200)
+            guard.tick({})
+        self.assertEqual(calls, [["pause", "w1"], ["resume", "w1"]])
+        self.assertFalse((folder / "held").exists())
 
 
 class TestTryItFirst(MacencTest):

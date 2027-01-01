@@ -7,7 +7,8 @@ Two reasons to pause a worker:
         has cooled to "resume at". (This PC's 2080 Ti has a dead fan and runs at 83-86 °C.)
   plex  Plex is transcoding a stream on the same GPU (Settings → Plex → give way); the encode
         continues when the stream ends, so the person watching gets the GPU.
-  hook  a feature's "hold_worker" hook gives a reason (1.32.0), like quiet hours (features/gpu_schedule.py).
+  hook  a feature's "hold_worker" hook gives a reason (1.32.0), like quiet hours (features/gpu_schedule.py)
+        or a game (features/smart_pause.py).
 
 When a GPU is paused for heat, and when it continues, every feature's "heat" hook is called (1.26.0;
 features/alerts.py sends an email and/or a webhook message, at most once an hour per GPU).

@@ -2,6 +2,14 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.68.0 – 2026-12-31
+- **Smart pause.** Encoding can make way while a game runs, or while another
+  app (local AI, rendering) works the same graphics card, and carries on by
+  itself a few minutes later. It works on this PC and on your other PCs, and
+  you can add programs of your own. Home says why encoding waits, and "Encode
+  anyway" ignores it for two hours. Settings → GPUs & machines → Smart pause.
+  New installs start with it on; existing ones switch it on there.
+
 ## 1.67.0 – 2026-12-31
 - **Key warnings.** When Plex, Radarr, Sonarr, Lidarr or Bazarr stops accepting
   macenc's key, Home says so in plain words, with a button to the right

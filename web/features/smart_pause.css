@@ -1,0 +1,3 @@
+.sp-card { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.sp-card p { margin: 4px 0 0; } .sp-card button { flex: none; }
+@media (max-width: 640px) { .sp-card { flex-direction: column; align-items: stretch; } }
