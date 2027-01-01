@@ -1,0 +1,12 @@
+<!-- Movie night (features/movie_night.py, 1.70.0) -->
+<main id="movieNight" class="hidden">
+  <section class="mn-ask">
+    <h1>What are we watching?</h1>
+    <div class="mn-choice" id="mnTime" role="radiogroup" aria-label="How long do you have?"></div>
+    <div class="mn-choice" id="mnWho" role="radiogroup" aria-label="Who's watching?"></div>
+    <div class="mn-choice" id="mnMood" role="radiogroup" aria-label="Mood"></div>
+    <div class="mn-go"><button type="button" class="primary" data-mn="three">Pick three</button><button type="button" data-mn="one">Surprise me</button></div>
+  </section>
+  <section id="mnPicks" aria-live="polite"></section>
+  <p class="muted small" id="mnNote"></p>
+</main>

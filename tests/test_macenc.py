@@ -776,6 +776,90 @@ class TestCheckup(MacencTest):
             self.assertIn("is filling up", events.read_events()[0]["title"])
 
 
+class TestMovieNight(MacencTest):
+    """1.70.0, features/movie_night.py: picks fit the choices, and watched or seen movies stay out."""
+
+    def setUp(self):
+        super().setUp()
+        import macenc_features, macenc_library
+        macenc_features.all_features()
+        self.mn = sys.modules["macenc_feature_movie_night"]
+        with self.mn.db() as con:
+            con.execute("DELETE FROM movie_night")
+        self.movies = []
+        for patch in (unittest.mock.patch.object(macenc_library, "movies", lambda: self.movies),
+                      unittest.mock.patch.object(self.mn.os.path, "exists", lambda path: "gone" not in path)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def add(self, title, runtime=100, cert="PG-13", genres=("Comedy",), **more):
+        self.movies.append({"id": len(self.movies) + 1, "tmdb": 1000 + len(self.movies), "title": title, "year": 2020, "runtime": runtime,
+                            "cert": cert, "genres": list(genres), "file": f"/m/{title}.mkv", "ratings": {"imdb": 7.0}, "collection": "",
+                            "overview": "", "trailer": "", "has_poster": True, "res": "1080p", **more})
+
+    def picks(self, **want):
+        return sorted(item["title"] for item in self.mn.api_pick(want)["items"])
+
+    def test_choices(self):
+        self.add("Long", runtime=170)
+        self.add("Cartoon", runtime=85, cert="G", genres=("Family",))
+        self.add("Spooky", runtime=88, cert="PG", genres=("Horror",))
+        self.add("Unrated", cert="")
+        self.add("Short", runtime=12)
+        self.add("No length", runtime=0, cert="R")
+        self.add("Not here", file="")
+        self.assertEqual(self.mn.api_pick({})["fits"], 5)
+        self.assertEqual(self.picks(minutes=90), ["Cartoon", "Spooky"])
+        self.assertEqual(self.picks(who="kids"), ["Cartoon"])                      # never horror or an unrated one for kids
+        self.assertEqual(self.picks(who="teens"), ["Cartoon", "Long", "Spooky"])
+        self.assertEqual(self.picks(mood="scare"), ["Spooky"])
+        self.assertEqual(self.picks(mood="scare", who="kids"), [])
+        self.assertEqual(len(self.picks(count=1)), 1)
+        for wrong in ({"mood": "x"}, {"who": "x"}, {"minutes": 7}):
+            with self.assertRaises(ValueError):
+                self.mn.api_pick(wrong)
+
+    def test_different_movies_each_time_and_missing_files_left_out(self):
+        for i in range(6):
+            self.add(f"Film {i}")
+        self.add("gone")
+        self.add("Film 0 again", tmdb=1000)                                        # a second copy of Film 0
+        first = self.mn.api_pick({})["items"]
+        second = self.mn.api_pick({"shown": [item["id"] for item in first]})["items"]
+        self.assertEqual(len({item["id"] for item in first + second}), 6)
+        everything = [movie["id"] for movie in self.movies]
+        self.assertEqual(len(self.mn.api_pick({"shown": everything})["items"]), 3)  # all shown: start again
+
+    def test_one_of_a_series_and_better_ones_more_often(self):
+        for i in range(3):
+            self.add(f"Saga {i}", collection="Saga")
+        self.add("Other"), self.add("Another")
+        for _ in range(20):
+            self.assertLessEqual(sum("Saga" in title for title in self.picks()), 1)
+        self.movies.clear()
+        self.add("Good", ratings={"imdb": 9.0, "rottenTomatoes": 90.0}), self.add("Bad", ratings={"imdb": 3.0})
+        drawn = [self.picks(count=1)[0] for _ in range(300)]
+        self.assertGreater(drawn.count("Good"), 200)
+        self.assertGreater(drawn.count("Bad"), 0)
+
+    def test_watched_and_seen_stay_out(self):
+        for name in ("A", "B", "C"):
+            self.add(name)
+        self.mn.api_mark({"id": 1, "what": "watch"})
+        self.mn.api_mark({"id": 2, "what": "seen"})
+        self.assertEqual(self.picks(), ["C"])
+        self.mn.api_mark({"id": 1, "what": "undo"})
+        self.assertEqual(self.picks(), ["A", "C"])
+        self.mn.api_mark({"id": 1, "what": "watch"})
+        with self.mn.db() as con:
+            con.execute("UPDATE movie_night SET at = at - 400 * 86400")
+        self.assertEqual(self.picks(), ["A", "C"])                                 # watched over a year ago: back in
+        self.mn.api_reset({})
+        self.assertEqual(len(self.picks()), 3)
+        with self.assertRaises(ValueError):
+            self.mn.api_mark({"id": 99, "what": "watch"})
+
+
 class TestTryItFirst(MacencTest):
     """1.66.0, features/simple.py: only the test files are encoded, their originals are always kept, undo works."""
 

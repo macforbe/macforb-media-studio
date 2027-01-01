@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.70.0 – 2027-01-01
+- **Movie night.** Can't decide? Say how long you have, who's watching and your
+  mood, and macenc picks three movies you already own, with posters, scores,
+  trailers and the time each one would end. "Surprise me" picks just one.
+  Movies you watch or have seen stay out of the draw. Needs Radarr.
+
 ## 1.69.0 – 2026-12-31
 - **Library check-up.** A new tab with three answers: when each drive will be
   full, which videos no longer play properly, and which movies or episodes you
