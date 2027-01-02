@@ -142,6 +142,19 @@ def audio_length_seconds(path):
         return 0.0
 
 
+# Songs the scan decided to leave alone are remembered (1.70.2) until the file or the music settings change, so the
+# scan every 10 minutes doesn't open them all again. They get a fresh look after a week, in case one couldn't be read.
+JUDGED_DAYS = 7
+
+
+def left_alone(con, settings):
+    """{path: (size, mtime)} of the songs judged not worth encoding with these settings."""
+    con.execute("CREATE TABLE IF NOT EXISTS music_judged (path TEXT PRIMARY KEY, size INTEGER, mtime REAL, settings TEXT, judged REAL)")
+    con.execute("DELETE FROM music_judged WHERE settings<>? OR judged<?", (settings, time.time() - JUDGED_DAYS * 86400))
+    con.commit()
+    return {path: (size, mtime) for path, size, mtime in con.execute("SELECT path, size, mtime FROM music_judged")}
+
+
 def scan_music_folders(cfg, report=lambda s: None):
     """Walk the music folders; queue every music file worth re-encoding in the chosen format.
 
@@ -154,7 +167,6 @@ def scan_music_folders(cfg, report=lambda s: None):
     decision is "estimate the encoded size and skip it unless it saves enough", and the file's own
     codec says which estimate to use (features/music.py estimate_encoded_size).
     """
-    scan_status()["running"] = True
     summary = {"folders": core.watch_folders(cfg, ("music",)), "found": 0, "queued": 0,
                "already": 0, "small": 0, "started": time.time()}
     bitrate, min_saving, container, encoder = core.music_preset(cfg)
@@ -163,49 +175,69 @@ def scan_music_folders(cfg, report=lambda s: None):
     queued = {item["file"] for item in core.queue_items()}
     claimed = core.claimed_paths()
     con = core.db()
+    new_judged = []
+
+    def save_judged():                    # in small batches, so the database is never locked for long
+        con.executemany("INSERT OR REPLACE INTO music_judged VALUES(?,?,?,?,?)", new_judged)
+        con.commit()
+        new_judged.clear()
+    scan_status()["running"] = True
     try:
-        import macenc_features  # (the queue insert itself needs no feature code)
+        settings = f"{music_format} {bitrate} {min_saving}"
+        judged = left_alone(con, settings)
         for i, path in enumerate(core.video_files(summary["folders"], music=True), 1):
             summary["found"] = i
             if i % 50 == 0:
                 report(dict(summary))
             if not core.MUSIC_EXT.search(path):
                 continue                      # a video file that happens to sit in a music folder
-            if core.excluded(path, cfg):
-                continue                      # a feature's "never encode"
             if path in done or path in skipped or path in queued or path in claimed:
                 summary["already"] += 1
                 continue
             try:
-                size = os.stat(path).st_size
+                info = os.stat(path)
             except OSError:
                 continue
+            size = info.st_size
+            # The cheap checks come first: everything below this line that opens the file (ffprobe) takes
+            # about 0.05 s, which was minutes of work per scan for a big library (1.70.2).
+            extension = os.path.splitext(path)[1].lower()
+            if extension != ".opus" and size < core.MUSIC_MIN_ENCODE_BYTES:
+                summary["small"] += 1
+                continue                      # too small to save anything worth the CPU
+            if judged.get(path) == (size, info.st_mtime):
+                summary["already"] += 1
+                continue                      # left alone last time, and nothing changed since
             # Opus is already the most efficient format, so re-encoding one only loses sound; and a
             # file already in the chosen format has nothing to gain either. An .m4a may be lossless
             # ALAC rather than AAC, so its codec decides.
-            extension = os.path.splitext(path)[1].lower()
             if extension == ".opus" or (extension == "." + container and
                                         (container != "m4a" or audio_codec(path) == "aac")):
                 summary["already"] += 1
+                if extension != ".opus":      # Opus is known by its name alone: nothing to remember
+                    new_judged.append((path, size, info.st_mtime, settings, time.time()))
                 continue
             # What the file would weigh in the chosen format is compared with the file itself (below).
             # (1.43.0 compared the file's own size to a fixed target instead, which is why a 96 MB FLAC
             # was called "already small" against a 108 MB target and never queued.)
-            if size < core.MUSIC_MIN_ENCODE_BYTES:
-                summary["small"] += 1
-                continue                      # too small to save anything worth the CPU
             # min_saving is the smallest share of the file we want to win. A file whose new size is
             # already close to its own size has nothing left to give, so it is left alone.
             if estimate_encoded_size(path, size, bitrate, music_format) >= size * (100 - min_saving) / 100:
                 summary["already"] += 1
+                new_judged.append((path, size, info.st_mtime, settings, time.time()))
+                if len(new_judged) >= 50:
+                    save_judged()
                 continue                      # not enough saving left for the CPU to be worth it
+            if core.excluded(path, cfg):
+                continue                      # a feature's "never encode" (asked last: it may open the file)
             if core.add_to_queue(con, path, "music"):
                 con.commit()            # save as we go: a crash keeps what was already queued
                 summary["queued"] += 1
+        save_judged()
     finally:
         con.close()
+        scan_status()["running"] = False      # also after an error, or the scan would never run again
     summary["finished"] = time.time()
-    scan_status()["running"] = False
     core.log_line(f"MUSIC scan: {summary['queued']} new of {summary['found']} music files "
                   f"({summary['small']} already small, {summary['already']} done/queued), "
                   f"{music_format} {'lossless' if music_format == 'flac' else bitrate}")

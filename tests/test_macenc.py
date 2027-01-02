@@ -61,6 +61,68 @@ class MacencTest(unittest.TestCase):
         return str(path)
 
 
+class TestMusicScan(MacencTest):
+    """1.70.2: the scan every 10 minutes must not open songs it already knows about."""
+
+    def setUp(self):
+        super().setUp()
+        import importlib
+        from unittest import mock
+        self.music = importlib.import_module("features.music")
+        self.folder = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.cfg = {"watch_folders": {"movies": [], "tv": [], "music": [str(self.folder)]},
+                    "music": {"enabled": True, "format": "opus", "bitrate": "192k"}}
+        self.opened = []
+        for target, name, value in (
+                (core, "MUSIC_MIN_ENCODE_BYTES", 1000),
+                (core, "music_preset", lambda cfg: (cfg["music"]["bitrate"], 15, "opus", "libopus")),
+                (core, "read_done", lambda *a: {str(self.folder / "done.flac"): (9, 1)}),
+                (core, "read_skipped", lambda *a: {}), (core, "queue_items", lambda *a: []),
+                (core, "claimed_paths", lambda *a: set()), (core, "log_line", lambda *a: None),
+                (core, "excluded", lambda path, cfg: self.opened.append(path) or ("never" if "never" in path else None)),
+                (self.music, "estimate_encoded_size", self.estimate)):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name, size in (("done.flac", 5000), ("old.opus", 5000), ("small.flac", 10), ("keep.flac", 5000),
+                           ("worth.flac", 5000), ("never.flac", 5000)):
+            (self.folder / name).write_bytes(b"x" * size)
+        with core.db() as con:
+            con.execute("DELETE FROM queue")
+            con.execute("DROP TABLE IF EXISTS music_judged")
+
+    def estimate(self, path, size, *rest):
+        self.opened.append(path)
+        return size if "keep" in path else size // 10
+
+    def scan(self):
+        self.opened.clear()
+        summary = self.music.scan_music_folders(self.cfg)
+        return summary, {os.path.basename(path) for path in self.opened}
+
+    def test_opens_only_songs_it_does_not_know(self):
+        summary, opened = self.scan()
+        self.assertEqual(opened, {"keep.flac", "worth.flac", "never.flac"})
+        self.assertEqual((summary["queued"], summary["small"], summary["already"]), (1, 1, 3))
+        with core.db() as con:
+            self.assertEqual([row[0] for row in con.execute("SELECT path FROM queue")], [str(self.folder / "worth.flac")])
+        self.assertNotIn("keep.flac", self.scan()[1])
+
+    def test_looks_again_when_the_song_or_the_settings_change(self):
+        self.scan()
+        (self.folder / "keep.flac").write_bytes(b"x" * 6000)
+        self.assertIn("keep.flac", self.scan()[1])
+        self.cfg["music"]["bitrate"] = "128k"
+        self.assertIn("keep.flac", self.scan()[1])
+
+    def test_an_error_does_not_block_later_scans(self):
+        from unittest import mock
+        with mock.patch.object(core, "video_files", lambda *a, **k: 1 / 0), self.assertRaises(ZeroDivisionError):
+            self.music.scan_music_folders(self.cfg)
+        self.assertFalse(self.music.scan_status()["running"])
+
+
 class TestMusicArgs(MacencTest):
     def args(self, fmt="opus", channels="keep", source_channels=None):
         cfg = {"music": {"format": fmt, "bitrate": "192k", "sample_rate": "keep", "channels": channels}}

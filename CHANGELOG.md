@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.70.2 – 2027-01-01
+- **Fixed: the music scan kept a processor core busy.** Every 10 minutes it opened
+  every song in the library again, even finished ones. It now opens only songs it
+  hasn't looked at yet, and remembers the ones it left alone until the song or your
+  music settings change. New music is still found every 10 minutes.
+
 ## 1.70.1 – 2027-01-01
 - **Made for your phone.** Home, Movies, TV and Music now sit in a bar along the
   bottom of the screen, and More opens every other page. Before, most pages were
