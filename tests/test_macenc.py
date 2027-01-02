@@ -116,6 +116,14 @@ class TestMusicScan(MacencTest):
         self.cfg["music"]["bitrate"] = "128k"
         self.assertIn("keep.flac", self.scan()[1])
 
+    def test_reads_values_with_a_comma_after_them(self):
+        from unittest import mock
+        for said, length in (("258.733333,\n", 258.733333), ("400.48\n", 400.48), ("N/A\n", 0), ("", 0)):
+            with mock.patch.object(self.music.subprocess, "run", lambda *a, **k: mock.Mock(stdout=said)):
+                self.assertEqual(self.music.audio_length_seconds("x.flac"), length)
+        with mock.patch.object(self.music.subprocess, "run", lambda *a, **k: mock.Mock(stdout="aac,\n")):
+            self.assertEqual(self.music.audio_codec("x.m4a"), "aac")
+
     def test_an_error_does_not_block_later_scans(self):
         from unittest import mock
         with mock.patch.object(core, "video_files", lambda *a, **k: 1 / 0), self.assertRaises(ZeroDivisionError):

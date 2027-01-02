@@ -2,6 +2,12 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.70.3 – 2027-01-01
+- **Fixed: many FLAC songs were never encoded.** macenc misread their length and
+  took them for songs that can't get smaller. They are now judged properly, so the
+  next music scan may queue a lot of them. To keep your FLACs as they are, turn off
+  Encode music (Settings → Encoding → Music) before you update.
+
 ## 1.70.2 – 2027-01-01
 - **Fixed: the music scan kept a processor core busy.** Every 10 minutes it opened
   every song in the library again, even finished ones. It now opens only songs it

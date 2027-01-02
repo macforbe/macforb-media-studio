@@ -78,14 +78,22 @@ def chosen_format(cfg):
     return name if name in core.MUSIC_FORMATS else "opus"
 
 
-def audio_codec(path):
-    """The first audio stream's codec name ("aac", "alac", "flac"...), or "" when it can't be read."""
+def audio_value(path, entry):
+    """One value of the first audio stream ("duration", "bit_rate", "codec_name") as ffprobe says it, or "".
+    Files with extra stream data get a comma after the value ("258.73,"), which made every such song look
+    like its length was unknown, so it was never encoded (1.70.3)."""
     try:
-        return subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
-                               "-show_entries", "stream=codec_name", "-of", "csv=p=0", path],
-                              capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout.strip()
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                              "-show_entries", f"stream={entry}", "-of", "csv=p=0", path],
+                             capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
+    return out.strip().split("\n")[0].split(",")[0].strip()
+
+
+def audio_codec(path):
+    """The first audio stream's codec name ("aac", "alac", "flac"...), or "" when it can't be read."""
+    return audio_value(path, "codec_name")
 
 
 # Uncompressed originals: the only files FLAC (lossless) makes much smaller, to about 60% of their size.
@@ -95,13 +103,8 @@ UNCOMPRESSED_EXTENSIONS = (".wav", ".aif", ".aiff")
 def audio_bitrate(path):
     """The file's own audio bitrate in kbps (0 when it can't be read), so a file that is already
     lossy is not re-encoded for a saving it cannot have."""
-    try:
-        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
-                              "-show_entries", "stream=bit_rate", "-of", "csv=p=0", path],
-                             capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout.strip()
-        return int(out) // 1000 if out.isdigit() else 0
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return 0
+    value = audio_value(path, "bit_rate")
+    return int(value) // 1000 if value.isdigit() else 0
 
 
 def estimate_encoded_size(path, size, bitrate, music_format="opus"):
@@ -134,11 +137,8 @@ def bitrate_kbps(bitrate):
 def audio_length_seconds(path):
     """Length of the first audio stream in seconds, or 0 when it can't be read."""
     try:
-        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
-                              "-show_entries", "stream=duration", "-of", "csv=p=0", path],
-                             capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout.strip()
-        return float(out) if out and out != "N/A" else 0.0
-    except (OSError, subprocess.SubprocessError, ValueError):
+        return float(audio_value(path, "duration") or 0)
+    except ValueError:                        # "N/A"
         return 0.0
 
 
@@ -183,7 +183,7 @@ def scan_music_folders(cfg, report=lambda s: None):
         new_judged.clear()
     scan_status()["running"] = True
     try:
-        settings = f"{music_format} {bitrate} {min_saving}"
+        settings = f"{music_format} {bitrate} {min_saving} v2"      # v2: lengths are read right (1.70.3), so look again
         judged = left_alone(con, settings)
         for i, path in enumerate(core.video_files(summary["folders"], music=True), 1):
             summary["found"] = i
