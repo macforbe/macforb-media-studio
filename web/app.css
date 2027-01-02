@@ -379,3 +379,67 @@
   body.simple-mode header .sk-open, body.simple-mode #wzStart, body.simple-loading #dash { display: none; }
   body:not(.simple-mode) nav.tabs button[data-feature-tab="simple"] { display: none; }
   body.simple-mode nav.tabs { order: 0; width: auto; flex: none; margin: 0; }
+
+  /* ---- 1.70.1: phones. Kept last so these win over the rules above. ---- */
+  .phonebar, .phonemore { display: none; }
+  /* upright phones and small windows, and phones held sideways (short touch screens) */
+  @media (max-width: 860px), (max-height: 500px) and (pointer: coarse) {
+    :root { --phonebar: calc(58px + env(safe-area-inset-bottom)); }
+    body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+    /* top bar: one row with the name, search and the bell; everything else is in the bar below */
+    header { flex-wrap: nowrap; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); }
+    header nav.tabs, body.simple-mode nav.tabs, header .hicons, header .hstatus, header .sm-toggle, header .brand .chev { display: none; }
+    header .brand, header .brand.on { pointer-events: none; background: none; }
+    header .right { gap: 8px; }
+    header .right > button, header .ev-bell { min-width: 42px; min-height: 42px; justify-content: center; }
+    .phonebar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 31; height: var(--phonebar);
+      padding: 0 max(6px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(6px, env(safe-area-inset-left));
+      background: var(--solid); border-top: 1px solid var(--line); }
+    .phonebar button { flex: 1; min-width: 0; display: grid; gap: 3px; place-content: center; justify-items: center; padding: 0;
+      background: none; border-radius: 12px; color: var(--muted); font-size: 11.5px; }
+    .phonebar button.on, .phonebar button[aria-expanded="true"] { color: var(--accent); }
+    .phonebar svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    body.simple-mode .phonebar [data-phone-tab]:not([data-phone-tab="dash"]) { display: none; }
+    .phonemore { display: flex; align-items: flex-end; position: fixed; inset: 0 0 var(--phonebar); z-index: 30; background: rgba(0,0,0,.55); }
+    .pm-sheet { width: 100%; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 16px 14px; display: grid; gap: 14px;
+      background: var(--solid); border-radius: 22px 22px 0 0; border-top: 1px solid var(--line); animation: menuin .14s ease-out; }
+    .pm-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .pm-group button { min-height: 48px; border-radius: 14px; text-align: left; font-size: 15px; background: var(--panel2); }
+    .pm-group button.on { background: var(--accent); color: #fff; } .pm-group button.signout { color: var(--bad); }
+    #siteFooter { padding-bottom: calc(var(--phonebar) + 20px); }
+    #app.hidden ~ #siteFooter { padding-bottom: 20px; }
+    #toast { left: 12px; right: 12px; max-width: none; bottom: calc(var(--phonebar) + 12px); z-index: 40; }
+    .cookiebar { bottom: calc(var(--phonebar) + 10px); }
+    #app.hidden ~ .cookiebar { bottom: 10px; }
+    .dash-tabs { top: calc(58px + env(safe-area-inset-top)); z-index: 4; background: var(--solid); }
+    .dash-tabs, .setnav { scrollbar-width: none; } .dash-tabs::-webkit-scrollbar, .setnav::-webkit-scrollbar { display: none; }
+    .dash-tabs button, .setnav button { flex: none; }
+    /* under 16px, iPhones zoom the whole page in when you tap a field */
+    input:not([type=checkbox]):not([type=range]), select, textarea { font-size: 16px !important; }
+  }
+  @media (max-width: 760px) {
+    #dash { gap: 22px; }
+    main button:not(.sw), dialog button { min-height: 40px; }
+    .check { min-height: 40px; } .check input { width: 20px; height: 20px; flex: none; }
+    .ghead .right, .shelfhead .right { margin-left: 0; }
+    /* settings: small chips instead of tall cards, and nothing wider than the screen */
+    .setwrap { grid-template-columns: minmax(0, 1fr); } .setbody { min-width: 0; }
+    .setbody > *, .set > *, .set .two > *, .set label > * { min-width: 0; max-width: 100%; }
+    .set { grid-template-columns: minmax(0, 1fr); } .set .two { grid-template-columns: minmax(0, 1fr); }
+    .set code { overflow-wrap: anywhere; }
+    .setnav { gap: 6px; } .setnav button { white-space: nowrap; background: var(--panel2); } .setnav button small { display: none; }
+    .setnav button.on { background: var(--accent); color: #fff; }
+    /* electricity prices: each period on three short lines */
+    .ratehead { display: none !important; }
+    .rate { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+    /* movies and TV: filters in two even columns, poster a third of the card */
+    .mvbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .mvbar input[type=text] { width: 100%; grid-column: 1 / -1; } .mvbar select { width: 100%; }
+    .mvbar > span { margin-left: 0 !important; align-self: center; }
+    .mv { gap: 12px; padding: 12px; } .mv .pic { width: min(var(--thumb, 180px), 32%); align-self: flex-start; }
+    .mv .acts button, .mv .acts a { min-height: 40px; display: inline-flex; align-items: center; padding: 4px 14px; }
+    /* the waiting list: name, size and the button; resolution, HDR and bitrate are on the details page */
+    .waitlist th:nth-child(2), .waitlist td:nth-child(2), .waitlist th:nth-child(3), .waitlist td:nth-child(3),
+    .waitlist th:nth-child(5), .waitlist td:nth-child(5):not(:last-child) { display: none; }
+    th, td { padding: 9px 6px; }
+  }

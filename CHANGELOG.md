@@ -2,6 +2,15 @@
 
 Every change raises the version: big features raise the middle number, fixes the last.
 
+## 1.70.1 – 2027-01-01
+- **Made for your phone.** Home, Movies, TV and Music now sit in a bar along the
+  bottom of the screen, and More opens every other page. Before, most pages were
+  hidden off the side of the tab row. The top bar is one slim row instead of three.
+- **Settings fit the screen** on phones: small buttons for the sections, and
+  Electricity and Security no longer run off the side.
+- Movie cards give the text more room, buttons are easier to tap, and iPhones
+  no longer zoom in when you tap a field. Computers look the same as before.
+
 ## 1.70.0 – 2027-01-01
 - **Movie night.** Can't decide? Say how long you have, who's watching and your
   mood, and macenc picks three movies you already own, with posters, scores,

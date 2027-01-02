@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>macenc – GPU re-encoder</title>
 <!-- app icon (files in web/brand/): browser tab, phone home screen -->
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
@@ -69,6 +69,15 @@
       </span>
     </div>
   </header>
+  <!-- phones (1.70.1): the main pages along the bottom edge; More lists every other page (app.js, "phone bar") -->
+  <div class="phonemore hidden" id="phoneMore"><div class="pm-sheet" role="dialog" aria-modal="true" aria-label="More pages" id="phoneMoreSheet"></div></div>
+  <nav class="phonebar" id="phoneBar" aria-label="Main pages">
+    <button type="button" data-phone-tab="dash" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</button>
+    <button type="button" data-phone-tab="mov"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16M3 12h18"/></svg>Movies</button>
+    <button type="button" data-phone-tab="tv"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 3l4 4 4-4"/></svg>TV</button>
+    <button type="button" data-phone-tab="music" class="hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><path d="M10 18V6l11-2v12"/></svg>Music</button>
+    <button type="button" id="phoneMoreBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="phoneMoreSheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>More</button>
+  </nav>
   <main id="dash">
     <section class="card hidden" id="cleanCard"></section>
     <section class="card hidden" id="setupCard">
@@ -115,7 +124,7 @@
       <div class="card">
         <div class="row"><h2>Waiting to encode <span class="muted" id="bCount"></span></h2>
           <div style="width:320px"><input id="search" type="text" placeholder="Search movies and episodes…"></div></div>
-        <div class="scroll" style="max-height:520px"><table>
+        <div class="scroll" style="max-height:520px"><table class="waitlist">
           <thead><tr><th>File</th><th>Res</th><th>HDR</th><th class="num">Size</th><th class="num">Bitrate</th><th></th></tr></thead>
           <tbody id="backlog"></tbody></table></div>
         <div class="muted small" style="margin-top:8px">"Encode next" puts the file at the end of the queue, ahead of the backlog. The next free GPU takes it once it finishes its current file.</div>
@@ -452,7 +461,7 @@
         </div>
         <div class="btns" style="margin-top:0"><button id="eAskAi">Ask AI to find my prices</button></div>
         <label>Price per kWh by time of day</label>
-        <div class="rate muted small"><span>Name</span><span>Price</span><span>From</span><span>To</span><span>Days</span><span></span></div>
+        <div class="rate ratehead muted small"><span>Name</span><span>Price</span><span>From</span><span>To</span><span>Days</span><span></span></div>
         <div class="flist" id="eRates"></div>
         <div class="help">Periods can cross midnight (e.g. 21:00 → 16:00). Where periods overlap, weekday/weekend and shorter periods win. Use 00:00 → 00:00 for all day.</div>
         <div><button id="eAddRate">+ Add time period</button></div>

@@ -461,6 +461,7 @@ function showDashTab(which) {
   document.querySelectorAll("[data-dtab-btn]").forEach(b => { const on = b.dataset.dtabBtn === which;
     b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
   document.querySelectorAll("#dash > [data-dtab]").forEach(el => el.classList.toggle("dhide", el.dataset.dtab !== which));
+  scrollChoiceIntoView($("dashTabs"));
   if (which === "log") { const log = $("log"); log.scrollTop = log.scrollHeight; }
 }
 $("dashTabs").addEventListener("click", e => { const b = e.target.closest("[data-dtab-btn]"); if (b) showDashTab(b.dataset.dtabBtn); });
@@ -508,8 +509,48 @@ function showTab(which) {
   $("tabAi").classList.toggle("on", which === "ai");
   $("appBtn").classList.toggle("on", ["set", "req", "wiz", "about"].includes(which));   // a menu page is open
   document.querySelectorAll("[data-hicon]").forEach(b => b.classList.toggle("on", b.dataset.hicon === which));
+  syncPhoneBar(which);
   if (which === "set") loadSettings();
   if (which === "ai") $("aiQ").focus();
+}
+// ---- phone bar (1.70.1): on phones the tab row and the app menu become a bar along the bottom edge ----
+function syncPhoneBar(which) {
+  const buttons = [...document.querySelectorAll("[data-phone-tab]")], name = which === "simple" ? "dash" : which;
+  buttons.forEach(b => b.classList.toggle("on", b.dataset.phoneTab === name));
+  $("phoneMoreBtn").classList.toggle("on", !buttons.some(b => b.dataset.phoneTab === name));
+}
+function phoneMore(open) {
+  if (open) {          // built from the real buttons each time, so new feature tabs show up by themselves
+    const inBar = ["tabDash", "tabMov", "tabTv"], simple = document.body.classList.contains("simple-mode");
+    const pages = simple ? [] : [...document.querySelectorAll("nav.tabs button")].filter(b => !inBar.includes(b.id)
+      && !["simple", "music"].includes(b.dataset.featureTab));
+    const extra = [$("smToggle"), ...document.querySelectorAll("#appMenu button")].filter(Boolean);
+    $("phoneMoreSheet").replaceChildren(...[pages, extra].filter(group => group.length).map(group => {
+      const box = document.createElement("div"); box.className = "pm-group";
+      for (const real of group) {
+        const button = document.createElement("button"); button.type = "button";
+        const icon = real.querySelector(".mi")?.textContent || "", hint = real.querySelector("small")?.textContent || "";
+        button.textContent = real.textContent.replace(icon, "").replace(hint, "").trim();
+        button.classList.toggle("on", real.classList.contains("on")); button.classList.toggle("signout", real.id === "logout");
+        button.onclick = () => { phoneMore(false); real.click(); };
+        box.append(button);
+      }
+      return box;
+    }));
+  }
+  $("phoneMore").classList.toggle("hidden", !open); $("phoneMoreBtn").setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) $("phoneMoreSheet").querySelector("button").focus({preventScroll: true});
+}
+$("phoneMoreBtn").onclick = () => phoneMore($("phoneMore").classList.contains("hidden"));
+$("phoneMore").onclick = e => { if (e.target === $("phoneMore")) phoneMore(false); };
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("phoneMore").classList.contains("hidden")) { phoneMore(false); $("phoneMoreBtn").focus(); }
+});
+document.querySelectorAll("[data-phone-tab]").forEach(b => b.onclick = () => { phoneMore(false); showTab(b.dataset.phoneTab); scrollTo(0, 0); });
+// A row of choices that scrolls sideways: bring the chosen one into view (without moving the page itself)
+function scrollChoiceIntoView(row) {
+  const on = row.querySelector("button.on"); if (!on || row.scrollWidth <= row.clientWidth) return;
+  row.scrollLeft += on.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - on.offsetWidth) / 2;
 }
 $("tabAi").onclick = () => showTab("ai");
 $("tabMov").onclick = () => showTab("mov");
@@ -554,6 +595,7 @@ async function loadFeatures() {
       });
     } catch (e) { toast(`Feature "${f.title}" didn't load: ${e.message || e}`); }
   }
+  document.querySelector('[data-phone-tab="music"]').classList.toggle("hidden", !featureTabs.music);
   document.body.classList.remove("simple-loading");
   if (!featureTabs.simple) document.body.classList.remove("simple-mode");      // that feature is missing: full dashboard
   renderFeatureSettings();
@@ -1312,6 +1354,7 @@ function showSection(id) {
   $("encKindsHelp").textContent = ENC_HELP[encView] || "";
   document.querySelectorAll("[data-kind-name]").forEach(x => x.textContent = encView === "tv" ? "for TV shows" : "for movies");
   document.querySelectorAll("#setNav button").forEach(b => b.classList.toggle("on", b.dataset.sec === sec[0]));
+  scrollChoiceIntoView($("setNav"));
   localStorage.setItem("macenc.section", sec[0]);
   window.scrollTo({top: 0});
 }
